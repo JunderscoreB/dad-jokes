@@ -12,5 +12,5 @@ old/
 ignore/
 
 # Auto-generated resource files
-resources/jokes.txt
+src/pkjs/jokes.js
 src/c/jokes.h

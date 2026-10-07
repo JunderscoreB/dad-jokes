@@ -11,12 +11,6 @@
         "defaultValue": "Delivery Schedule"
       },
       {
-        "type": "toggle",
-        "messageKey": "EnableTimeline",
-        "label": "Push 'Joke of the Day' to Timeline",
-        "defaultValue": true
-      },
-      {
         "type": "select",
         "messageKey": "ScheduleMode",
         "defaultValue": "0",
@@ -64,7 +58,7 @@
         "type": "select",
         "messageKey": "WindowStartHour",
         "defaultValue": "9",
-        "label": "Window Start Hour",
+        "label": "Day Start Hour",
         "options": [
           { "label": "00:00 (Midnight)", "value": "0" }, { "label": "01:00", "value": "1" },
           { "label": "02:00", "value": "2" }, { "label": "03:00", "value": "3" },
@@ -84,7 +78,7 @@
         "type": "select",
         "messageKey": "WindowEndHour",
         "defaultValue": "17",
-        "label": "Window End Hour",
+        "label": "Day End Hour",
         "options": [
           { "label": "00:59", "value": "0" }, { "label": "01:59", "value": "1" },
           { "label": "02:59", "value": "2" }, { "label": "03:59", "value": "3" },
@@ -104,45 +98,24 @@
         "type": "select",
         "messageKey": "JokesPerHour",
         "defaultValue": "1",
-        "label": "Jokes Per Hour",
+        "label": "Delivery Frequency",
         "options": [
-          { "label": "1 per hour", "value": "1" },
-          { "label": "2 per hour", "value": "2" },
+          { "label": "10 per hour", "value": "10" },
           { "label": "5 per hour", "value": "5" },
-          { "label": "10 per hour", "value": "10" }
-        ]
-      }
-    ]
-  },
-  {
-    "type": "section",
-    "items": [
-      {
-        "type": "heading",
-        "defaultValue": "Custom Jokes"
-      },
-      {
-        "type": "select",
-        "messageKey": "CustomJokeMode",
-        "defaultValue": "0",
-        "label": "Joke Roster Mode",
-        "options": [
-          { "label": "Use Built-In Only", "value": "0" },
-          { "label": "Mix Built-In & Custom", "value": "1" },
-          { "label": "Custom Only (Override)", "value": "2" }
+          { "label": "2 per hour", "value": "2" },
+          { "label": "1 per hour", "value": "1" },
+          { "label": "15 per day", "value": "-15" },
+          { "label": "10 per day", "value": "-10" },
+          { "label": "5 per day", "value": "-5" },
+          { "label": "2 per day", "value": "-2" },
+          { "label": "1 per day", "value": "-1" }
         ]
       },
       {
-        "type": "input",
-        "messageKey": "CustomJokesText",
-        "label": "Custom Joke List (One per line)",
-        "defaultValue": ""
-      },
-      {
-        "type": "button",
-        "messageKey": "ClearCustomJokesBtn",
-        "defaultValue": "Clear Custom Jokes",
-        "primary": false
+        "type": "toggle",
+        "messageKey": "EnableTimeline",
+        "label": "Push 'Joke of the Day' to Timeline",
+        "defaultValue": true
       }
     ]
   },
@@ -191,7 +164,6 @@
         "defaultValue": "1",
         "label": "Punchline Sound",
         "options": [
-          { "label": "Silence (No Tune)", "value": "0" },
           { "label": "Classic Digital Beep", "value": "1" },
           { "label": "Ba-Dum-Tss", "value": "2" },
           { "label": "Fart", "value": "3" },
@@ -243,6 +215,38 @@
           { "label": "Large", "value": "2" },
           { "label": "Extra Large", "value": "3" }
         ]
+      }
+    ]
+  },
+  {
+    "type": "section",
+    "items": [
+      {
+        "type": "heading",
+        "defaultValue": "Favorite and Custom Jokes"
+      },
+      {
+        "type": "select",
+        "messageKey": "CustomJokeMode",
+        "defaultValue": "0",
+        "label": "Joke Roster Mode",
+        "options": [
+          { "label": "Use Built-In Only", "value": "0" },
+          { "label": "Mix Built-In & Custom", "value": "1" },
+          { "label": "Custom Only (Override)", "value": "2" }
+        ]
+      },
+      {
+        "type": "input",
+        "messageKey": "CustomJokesText",
+        "label": "Favorite and Custom Joke List (One per line)",
+        "defaultValue": ""
+      },
+      {
+        "type": "button",
+        "messageKey": "ClearCustomJokesBtn",
+        "defaultValue": "Clear Custom Jokes",
+        "primary": false
       }
     ]
   },

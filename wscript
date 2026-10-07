@@ -6,14 +6,39 @@
 import os.path
 import os
 import re
+import json
+import sys
+import unicodedata
 
 top = '.'
 out = 'build'
 
+def normalize_joke(joke):
+    # Map common typographical characters to plain equivalents
+    joke = joke.replace('\u2018', "'").replace('\u2019', "'")
+    joke = joke.replace('\u201C', '"').replace('\u201D', '"')
+    joke = joke.replace('\u2026', '...')
+    joke = joke.replace('\u2013', '-')
+    joke = joke.replace('\u2014', '--')
+    joke = joke.replace('\u00AD', '')
+
+    # Decompose accented characters to base letters (e.g., é -> e, ñ -> n)
+    joke = ''.join(c for c in unicodedata.normalize('NFD', joke) if unicodedata.category(c) != 'Mn')
+    return joke
+
+def write_if_changed(filepath, content):
+    if os.path.exists(filepath):
+        with open(filepath, 'r', encoding='utf-8', newline='\n') as f:
+            if f.read() == content:
+                return
+    with open(filepath, 'w', encoding='utf-8', newline='\n') as f:
+        f.write(content)
+
 def generate_jokes_assets():
     """
     Parses the JavaScript joke array and generates the C header and raw text
-    resource for the watchapp to use, keeping both environments synchronized.
+    resource for the watchapp to use. Pre-calculates exact byte offsets to
+    allow instant O(1) flash lookups on the watch.
     """
     js_path = 'src/pkjs/jokes.js' if os.path.exists('src/pkjs/jokes.js') else 'jokes.js'
 
@@ -23,27 +48,67 @@ def generate_jokes_assets():
     with open(js_path, 'r', encoding='utf-8') as f:
         content = f.read()
 
-    # Extract strings from the JS array
     match = re.search(r'module\.exports\s*=\s*\[(.*?)\];', content, re.DOTALL)
     if not match:
-        return
+        print("Error: Could not parse module.exports array in jokes.js")
+        sys.exit(1)
 
-    jokes = re.findall(r'"(.*?)"(?=\s*,|\s*$)', match.group(1).strip(), re.DOTALL)
+    jokes_raw = re.findall(r'"((?:[^"\\]|\\.)*)"', match.group(1))
 
-    # Ensure output directories exist
+    normalized_jokes = []
+    for raw_str in jokes_raw:
+        try:
+            joke = json.loads('"' + raw_str + '"')
+
+            if not joke.strip():
+                print("Error: Empty joke found in jokes.js")
+                sys.exit(1)
+            if '\n' in joke:
+                print(f"Error: Joke contains literal newline. Use '\\n' instead: {joke}")
+                sys.exit(1)
+
+            joke = normalize_joke(joke)
+
+            if not all(ord(c) < 128 for c in joke):
+                print(f"Error: Joke contains unhandled non-ASCII characters:\n'{joke}'")
+                sys.exit(1)
+
+            if len(joke.encode('utf-8')) > 500:
+                print(f"Error: Joke exceeds safe buffer size ({len(joke.encode('utf-8'))} bytes):\n{joke[:50]}...")
+                sys.exit(1)
+
+            normalized_jokes.append(joke)
+        except Exception as e:
+            print(f"Error parsing joke string: {raw_str}\nException: {e}")
+            sys.exit(1)
+
+    if len(normalized_jokes) == 0:
+        print("Error: No jokes found after parsing.")
+        sys.exit(1)
+
     os.makedirs('resources', exist_ok=True)
     os.makedirs('src/c', exist_ok=True)
 
-    # Generate the raw text asset for the watch
-    with open('resources/jokes.txt', 'w', encoding='utf-8') as f:
-        for j in jokes:
-            f.write(j.replace('\\"', '"').replace('\\n', '\n') + '\n')
+    offsets = []
+    current_offset = 0
+    txt_content = ""
 
-    # Generate the header file for the C code
-    with open('src/c/jokes.h', 'w', encoding='utf-8') as f:
-        f.write("/* Auto-generated during pebble build - DO NOT EDIT */\n")
-        f.write("#pragma once\n\n")
-        f.write(f"#define NUM_BUILT_IN_JOKES {len(jokes)}\n")
+    for j in normalized_jokes:
+        offsets.append(current_offset)
+        line = j + '\n'
+        txt_content += line
+        current_offset += len(line.encode('utf-8'))
+
+    write_if_changed('resources/jokes.txt', txt_content)
+
+    h_content = "/* Auto-generated during pebble build - DO NOT EDIT */\n"
+    h_content += "#pragma once\n\n"
+    h_content += f"#define NUM_BUILT_IN_JOKES {len(normalized_jokes)}\n\n"
+    h_content += "static const uint32_t s_builtin_joke_offsets[] = {\n"
+    h_content += "    " + ", ".join(map(str, offsets)) + "\n"
+    h_content += "};\n"
+
+    write_if_changed('src/c/jokes.h', h_content)
 
 
 def options(ctx):
@@ -51,17 +116,10 @@ def options(ctx):
 
 
 def configure(ctx):
-    """
-    This method is used to configure your build. ctx.load(`pebble_sdk`) automatically configures
-    a build for each valid platform in `targetPlatforms`. Platform-specific configuration: add your
-    change after calling ctx.load('pebble_sdk') and make sure to set the correct environment first.
-    Universal configuration: add your change prior to calling ctx.load('pebble_sdk').
-    """
     ctx.load('pebble_sdk')
 
 
 def build(ctx):
-    # Auto-generate our C assets from JS before the compiler runs
     generate_jokes_assets()
 
     ctx.load('pebble_sdk')

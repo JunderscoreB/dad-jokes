@@ -1,7 +1,7 @@
 {
   "name": "Dad Jokes",
   "author": "J_B",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "keywords": [
     "pebble-app"
   ],
@@ -45,7 +45,8 @@
       "DarkMode": 10015,
       "FlickToDismiss": 10016,
       "TotalJokeCount": 10017,
-      "OverrideVolume": 10018
+      "OverrideVolume": 10018,
+      "FavouriteJoke": 10019
     },
     "resources": {
       "media": [

@@ -1,8 +1,13 @@
 module.exports = function(minified) {
   var clayConfig = this;
 
+  function getSpeakerSupport() {
+    var platform = clayConfig.meta.activeWatchInfo ? clayConfig.meta.activeWatchInfo.platform : 'unknown';
+    if (!platform || platform === 'unknown') return 'unknown';
+    return (platform === 'emery') ? 'speaker' : 'no_speaker';
+  }
+
   function toggleScheduleSettings() {
-    // Determine visibility based strictly on the Schedule Mode, ignoring the Timeline toggle
     var modeItem = clayConfig.getItemByMessageKey('ScheduleMode');
     var mode = modeItem ? modeItem.get() : "0";
     var specHour = clayConfig.getItemByMessageKey('SpecificHour');
@@ -27,14 +32,19 @@ module.exports = function(minified) {
   }
 
   function setupAlertOptions() {
-    var platform = clayConfig.meta.activeWatchInfo ? clayConfig.meta.activeWatchInfo.platform : 'aplite';
+    var support = getSpeakerSupport();
+
+    // Only aggressively mutate the alert style dropdown if we positively know the watch lacks a speaker.
+    if (support !== 'no_speaker') return;
+
     var alertStyleItem = clayConfig.getItemByMessageKey('AlertStyle');
+    if (!alertStyleItem) return;
 
     var selectEl = alertStyleItem.$element && alertStyleItem.$element[0]
     ? alertStyleItem.$element[0].querySelector('select')
     : document.querySelector('select[name="AlertStyle"]');
 
-    if (selectEl && platform !== 'emery') {
+    if (selectEl) {
       var soundOnlyOpt = selectEl.querySelector('option[value="1"]');
       var vibeSoundOpt = selectEl.querySelector('option[value="2"]');
       var vibeOnlyOpt = selectEl.querySelector('option[value="0"]');
@@ -51,39 +61,39 @@ module.exports = function(minified) {
   }
 
   function toggleAudioSettings() {
-    var platform = clayConfig.meta.activeWatchInfo ? clayConfig.meta.activeWatchInfo.platform : 'aplite';
+    var support = getSpeakerSupport();
     var alertStyleItem = clayConfig.getItemByMessageKey('AlertStyle');
     var soundTune = clayConfig.getItemByMessageKey('SoundTune');
     var overrideVolume = clayConfig.getItemByMessageKey('OverrideVolume');
     var alertVolume = clayConfig.getItemByMessageKey('AlertVolume');
 
-    if (platform !== 'emery') {
+    if (support === 'no_speaker') {
       if (soundTune) soundTune.hide();
       if (overrideVolume) overrideVolume.hide();
       if (alertVolume) alertVolume.hide();
       return;
     }
 
-    var alertStyle = alertStyleItem.get();
-    
-    // Check if the current alert style permits sound
-    if (alertStyle === "1" || alertStyle === "2") {
-      if (soundTune) soundTune.show();
-      if (overrideVolume) overrideVolume.show();
-      
-      // Only show the volume slider if the override toggle is enabled
-      var isOverrideEnabled = overrideVolume && (overrideVolume.get() === true || overrideVolume.get() === "1" || overrideVolume.get() === 1);
-      
-      if (isOverrideEnabled) {
-        if (alertVolume) alertVolume.show();
+    if (alertStyleItem) {
+      var alertStyle = alertStyleItem.get();
+
+      if (alertStyle === "1" || alertStyle === "2") {
+        if (soundTune) soundTune.show();
+        if (overrideVolume) overrideVolume.show();
+
+        var isOverrideEnabled = overrideVolume && (overrideVolume.get() === true || overrideVolume.get() === "1" || overrideVolume.get() === 1);
+
+        if (isOverrideEnabled) {
+          if (alertVolume) alertVolume.show();
+        } else {
+          if (alertVolume) alertVolume.hide();
+        }
+
       } else {
+        if (soundTune) soundTune.hide();
+        if (overrideVolume) overrideVolume.hide();
         if (alertVolume) alertVolume.hide();
       }
-      
-    } else {
-      if (soundTune) soundTune.hide();
-      if (overrideVolume) overrideVolume.hide();
-      if (alertVolume) alertVolume.hide();
     }
   }
 
@@ -138,13 +148,12 @@ module.exports = function(minified) {
     if (alertStyleDropdown) {
       alertStyleDropdown.on('change', toggleAudioSettings);
     }
-    
-    // Bind the change event for the Override System Volume toggle
+
     var overrideVolumeToggle = clayConfig.getItemByMessageKey('OverrideVolume');
     if (overrideVolumeToggle) {
       overrideVolumeToggle.on('change', toggleAudioSettings);
     }
-    
+
     setupAlertOptions();
     toggleAudioSettings();
 

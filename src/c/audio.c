@@ -128,6 +128,8 @@ static const TuneDescriptor s_tunes[] = {
 
 static AppTimer *s_sound_timer = NULL;
 static bool s_audio_failed = false;
+static int32_t s_override_tune = 0;
+static int16_t s_pcm_buffer[256];
 
 bool watch_has_speaker(void) {
     #ifdef PBL_PLATFORM_EMERY
@@ -142,6 +144,7 @@ void audio_cancel_timers(void) {
         app_timer_cancel(s_sound_timer);
         s_sound_timer = NULL;
     }
+    s_override_tune = 0;
 }
 
 static bool safe_speaker_stream_write(const void *buffer, uint32_t length_bytes) {
@@ -169,19 +172,18 @@ static bool write_tone_to_speaker(uint16_t freq_hz, uint16_t duration_ms) {
     uint32_t phase_increment = (freq_hz * (1ULL << 32)) / 16000;
     uint32_t phase = 0;
 
-    int16_t buffer[256];
     uint32_t samples_written = 0;
 
     while (samples_written < total_samples) {
         uint32_t chunk_samples = total_samples - samples_written;
-        if (chunk_samples > ARRAY_LENGTH(buffer)) chunk_samples = ARRAY_LENGTH(buffer);
+        if (chunk_samples > ARRAY_LENGTH(s_pcm_buffer)) chunk_samples = ARRAY_LENGTH(s_pcm_buffer);
 
         for (uint32_t i = 0; i < chunk_samples; i++) {
-            buffer[i] = (phase < 0x80000000) ? 8000 : -8000;
+            s_pcm_buffer[i] = (phase < 0x80000000) ? 8000 : -8000;
             phase += phase_increment;
         }
 
-        if (!safe_speaker_stream_write(buffer, chunk_samples * sizeof(int16_t))) return false;
+        if (!safe_speaker_stream_write(s_pcm_buffer, chunk_samples * sizeof(int16_t))) return false;
         samples_written += chunk_samples;
     }
     return true;
@@ -192,21 +194,20 @@ static bool write_mixed_cymbal_to_speaker(uint16_t freq_hz, uint16_t duration_ms
     uint32_t phase_increment = (freq_hz * (1ULL << 32)) / 16000;
     uint32_t phase = 0;
 
-    int16_t buffer[256];
     uint32_t samples_written = 0;
 
     while (samples_written < total_samples) {
         uint32_t chunk_samples = total_samples - samples_written;
-        if (chunk_samples > ARRAY_LENGTH(buffer)) chunk_samples = ARRAY_LENGTH(buffer);
+        if (chunk_samples > ARRAY_LENGTH(s_pcm_buffer)) chunk_samples = ARRAY_LENGTH(s_pcm_buffer);
 
         for (uint32_t i = 0; i < chunk_samples; i++) {
             int16_t tone = (phase < 0x80000000) ? 5000 : -5000;
             int16_t noise = ((runtime_rand() >> 16) % 10000) - 5000;
-            buffer[i] = tone + noise;
+            s_pcm_buffer[i] = tone + noise;
             phase += phase_increment;
         }
 
-        if (!safe_speaker_stream_write(buffer, chunk_samples * sizeof(int16_t))) return false;
+        if (!safe_speaker_stream_write(s_pcm_buffer, chunk_samples * sizeof(int16_t))) return false;
         samples_written += chunk_samples;
     }
     return true;
@@ -214,14 +215,14 @@ static bool write_mixed_cymbal_to_speaker(uint16_t freq_hz, uint16_t duration_ms
 
 static bool write_silence_to_speaker(uint16_t duration_ms) {
     uint32_t total_samples = (16000 * duration_ms) / 1000;
-    int16_t buffer[256] = {0};
+    memset(s_pcm_buffer, 0, sizeof(s_pcm_buffer));
     uint32_t samples_written = 0;
 
     while (samples_written < total_samples) {
         uint32_t chunk_samples = total_samples - samples_written;
-        if (chunk_samples > ARRAY_LENGTH(buffer)) chunk_samples = ARRAY_LENGTH(buffer);
+        if (chunk_samples > ARRAY_LENGTH(s_pcm_buffer)) chunk_samples = ARRAY_LENGTH(s_pcm_buffer);
 
-        if (!safe_speaker_stream_write(buffer, chunk_samples * sizeof(int16_t))) return false;
+        if (!safe_speaker_stream_write(s_pcm_buffer, chunk_samples * sizeof(int16_t))) return false;
         samples_written += chunk_samples;
     }
     return true;
@@ -240,15 +241,14 @@ static bool write_polyphonic_chiptune_tone(uint16_t freq_melody, uint16_t freq_h
     uint32_t duty_thresh1 = period1 / 4;
     uint32_t duty_thresh2 = period2 / 2;
 
-    int16_t buffer[256];
     uint32_t samples_written = 0;
 
     int16_t max_amplitude = is_accented ? 5000 : 2000;
 
     while (samples_written < total_samples) {
         uint32_t chunk_samples = total_samples - samples_written;
-        if (chunk_samples > ARRAY_LENGTH(buffer)) {
-            chunk_samples = ARRAY_LENGTH(buffer);
+        if (chunk_samples > ARRAY_LENGTH(s_pcm_buffer)) {
+            chunk_samples = ARRAY_LENGTH(s_pcm_buffer);
         }
 
         for (uint32_t i = 0; i < chunk_samples; i++) {
@@ -292,10 +292,10 @@ static bool write_polyphonic_chiptune_tone(uint16_t freq_melody, uint16_t freq_h
                 }
             }
 
-            buffer[i] = sample1 + sample2 + sample3;
+            s_pcm_buffer[i] = sample1 + sample2 + sample3;
         }
 
-        if (!safe_speaker_stream_write(buffer, chunk_samples * sizeof(int16_t))) return false;
+        if (!safe_speaker_stream_write(s_pcm_buffer, chunk_samples * sizeof(int16_t))) return false;
         samples_written += chunk_samples;
     }
     return true;
@@ -305,6 +305,9 @@ static void play_sound_cb(void *data) {
     s_sound_timer = NULL;
     s_audio_failed = false;
 
+    int32_t active_tune = (s_override_tune >= 1 && s_override_tune <= 7) ? s_override_tune : s_config.sound_tune;
+    s_override_tune = 0;
+
     uint8_t current_volume = s_config.override_volume ? s_config.alert_volume : 100;
     if (current_volume > 100) current_volume = 100;
 
@@ -312,13 +315,12 @@ static void play_sound_cb(void *data) {
         write_silence_to_speaker(250);
         if (s_audio_failed) goto audio_cleanup;
 
-        int32_t active_tune = s_config.sound_tune;
-
         if (active_tune == 8) {
             time_t now = time(NULL);
 
             time_t tune_history[9][2] = {{0}};
-            if (persist_exists(PERSIST_KEY_TUNE_HISTORY)) {
+            if (persist_exists(PERSIST_KEY_TUNE_HISTORY) &&
+                persist_get_size(PERSIST_KEY_TUNE_HISTORY) == (int)sizeof(tune_history)) {
                 persist_read_data(PERSIST_KEY_TUNE_HISTORY, tune_history, sizeof(tune_history));
             }
 
@@ -326,7 +328,8 @@ static void play_sound_cb(void *data) {
             int attempts = 0;
 
             while (attempts < 7) {
-                if (tune_history[next_tune][1] == 0 || (now - tune_history[next_tune][1]) >= 3600) {
+                time_t second_play = tune_history[next_tune][1];
+                if (second_play == 0 || now < second_play || (now - second_play) >= 3600) {
                     break;
                 }
                 next_tune = (next_tune % 7) + 1;
@@ -349,13 +352,13 @@ static void play_sound_cb(void *data) {
                     tune->notes[i].duration_ms,
                     tune->notes[i].is_accented)) {
                     break;
-                    }
+                }
             }
         } else if (active_tune == 2) {
             if (write_tone_to_speaker(392, 60) && write_silence_to_speaker(30) &&
                 write_tone_to_speaker(440, 125) && write_silence_to_speaker(30)) {
                 write_mixed_cymbal_to_speaker(523, 125);
-                }
+            }
         } else if (active_tune == 1) {
             if (write_tone_to_speaker(8000, 125) && write_silence_to_speaker(125)) {
                 write_tone_to_speaker(8000, 125);
@@ -363,10 +366,20 @@ static void play_sound_cb(void *data) {
         }
 
         audio_cleanup:
-        write_silence_to_speaker(400);
+        if (!s_audio_failed) {
+            write_silence_to_speaker(400);
+        }
         speaker_stop();
         speaker_stream_close();
     }
+}
+
+void play_tune_preview(int32_t tune) {
+    if (!watch_has_speaker() || quiet_time_is_active()) return;
+
+    s_override_tune = clamp_int32(tune, 1, 7);
+    if (s_sound_timer) app_timer_cancel(s_sound_timer);
+    s_sound_timer = app_timer_register(50, play_sound_cb, NULL);
 }
 
 void play_alert(void) {
@@ -387,6 +400,7 @@ void play_alert(void) {
     }
 
     if (do_sound) {
+        s_override_tune = 0;
         if (s_sound_timer) app_timer_cancel(s_sound_timer);
         s_sound_timer = app_timer_register(150, play_sound_cb, NULL);
     }

@@ -1,48 +1,53 @@
 # Dad Jokes for PebbleOS
 
-A charming, highly configurable Pebble smartwatch app that delivers a healthy dose of groans right to your wrist. Version 1.6.2 brings Rebble Timeline integration, advanced polyphonic audio alerts, and deep customization to both modern Pebble hardware and classic devices.
+A charming, highly configurable Pebble smartwatch app that delivers a healthy dose of groans right to your wrist. Version 1.6.3 brings improved settings reliability, preview-only tune cycling, modern PebbleOS manifest v2 permissions, and full offline built-in joke support across classic and modern Pebble hardware.
 
 ## Features
 
-* **Universal Hardware Support:** Beautifully laid out for all Pebble models—including the round screens on Chalk (Time Round) and Gabbro (CoreDevices PR2). On round displays, the app utilizes Smart Text Flow to curve text around the physical bezel so your punchlines are never clipped.
+* **Universal Hardware Support:** Cleanly laid out for all Pebble models—including classic rectangular displays and round screens on Chalk (Pebble Time Round) and Gabbro (Core Devices Pebble Round 2), plus touch support where available.
+* **Offline Built-In Joke Library:** Over 1,100 built-in dad jokes are stored directly on the watch so you can read jokes even without a Bluetooth connection.
+* **Favorite & Custom Joke Rosters:** Long-press **Select** (or tap the heart icon on touch-enabled watches) to save any joke to your favorites list, or paste your own custom jokes (one per line) in the Pebble app settings. Choose between Built-In Only, Mix Built-In & Custom, or Custom Only.
 * **PebbleOS Timeline Integration:** Opt-in to receive a daily "Joke of the Day" pushed directly to your Pebble Timeline for a quick laugh without opening the app.
-* **Custom Joke Rosters:** Don't just rely on the built-in puns. Use the Pebble app settings to paste in your own custom list of jokes (one per line). Choose to use only built-in jokes, only your custom list, or shuffle them both together.
-* **Flexible Delivery Schedules:** 
-  * *Specific Time:* Set an exact time (e.g., 12:38 PM) to receive your daily joke.
-  * *Random Window:* Specify a block of time (e.g., between 9:00 AM and 5:00 PM) and how many jokes you want per hour. The app will intelligently deliver them at randomized, staggered intervals.
-* **Quiet Time Aware:** The app automatically respects your Pebble's system-wide "Quiet Time" (Do Not Disturb) settings. If Quiet Time is active, scheduled jokes will silently display on the screen without triggering vibrations or audio.
-* **Flexible Input & Flick-to-Dismiss:** Use the Up/Down buttons to scroll through longer jokes and the Select button to instantly load the next one. Done laughing? Just flick your wrist. The app utilizes the Pebble accelerometer to automatically close the joke and return you to your watchface (can be toggled on/off in settings).
-* **Light & Dark Mode:** Toggle a high-contrast Dark Theme in the settings for a sleek white-on-black interface that is easy on the eyes.
-* **Custom Polyphonic Audio Alerts:** Exclusively for Pebble Time 2 and CoreDevices hardware with built-in speakers. Choose your punchline alert, or set it to "Random" for a fresh surprise (with a 1-hour anti-repeat guarantee):
+* **Flexible Delivery Schedules:**
+  * *Specific Time:* Set an exact time (e.g., 12:30 PM) to receive your daily joke.
+  * *Random Window:* Specify a block of time (e.g., 9:00 AM to 5:59 PM) and choose either hourly or per-day delivery frequency. The app schedules wakeups at randomized, staggered intervals.
+* **Quiet Time Aware:** Automatically respects your Pebble's system-wide Quiet Time (Do Not Disturb). Scheduled wakeups during Quiet Time skip displaying and alerting and quietly reschedule the next joke.
+* **Flexible Input, Timeout & Flick-to-Dismiss:** Scroll long jokes with **Up/Down** (or drag on touch displays), press **Select** for the next joke, and exit anytime with **Back**, a configurable auto-timeout, or **Wrist-Flick to Dismiss**.
+* **Light & Dark Mode + Font Sizing:** Choose between Light and Dark themes and four font sizes (Small, Medium, Large, Extra Large).
+* **Custom Polyphonic Audio Alerts:** Exclusively for Emery hardware with built-in speakers (Pebble Time 2 / Core Time 2). Choose your punchline alert, or set it to "Random" (with a 1-hour anti-repeat guarantee), and long-press **Up/Down** to preview tunes without changing your saved setting:
   * Classic Digital Beep
   * Ba-Dum-Tss (Rimshot)
+  * Fart
+  * Circus March (Entrance of the Gladiators)
   * Super Mario Bros Theme
   * Mexican Hat Dance
-  * Entrance of the Gladiators (Circus Theme)
   * The Legend of Zelda Theme
-  * Fart
-* **Volume Override:** Need a quieter laugh? Override the system default volume directly inside the app's settings.
+* **Volume Override:** Override the default system volume directly inside the app's settings.
 
 ## Usage
 
-1. Open the app from your Pebble launcher to view a joke.
-2. If the joke is long, use the **Up** and **Down** buttons to scroll. 
-3. Press the **Select** (middle) button to fetch a new joke from your phone.
-4. **Flick your wrist** (or press the Back button) to exit and return to your watchface. 
+1. Open the app from your Pebble launcher (or let scheduled wakeups launch it automatically).
+2. Use the **Up** and **Down** buttons (or touch-drag) to scroll longer jokes.
+3. Press **Select** (middle button) to advance to the next joke.
+4. **Long-press Select** (or tap the bottom-left heart icon on touch watches) to add the current joke to your Favorites / Custom list.
+5. On speaker-equipped watches, **long-press Up or Down** to preview the available alert tunes without altering your saved sound setting.
+6. **Flick your wrist**, press **Back**, or wait for the auto-timeout to return to your watchface.
 
-*Note: Dad Jokes dynamically fetches content from your phone to save storage space on your watch. An active Bluetooth connection is required to load new jokes.*
+*Note: Built-in jokes work completely offline on the watch. An active Bluetooth connection is only needed to load custom jokes, save favorites, sync settings, or push Timeline pins.*
 
 ## Configuration
 
-All settings are seamlessly managed via the standard Pebble mobile app using Pebble-Clay (with HTML fallback). 
+All settings are managed via the Pebble mobile app using Pebble Clay:
 1. Open the Pebble app on your phone.
 2. Navigate to your Apps list and select **Dad Jokes**.
 3. Tap **Settings**.
-4. Customize your schedule, audio, volume overrides, UI theme, wrist-flick behavior, and paste in your custom jokes.
-5. Tap **Save Settings** to instantly sync your changes to the watch.
+4. Customize your schedule, timeout, audio alert, volume override, theme, font size, wrist-flick behavior, and custom/favorite jokes.
+5. Tap **Save Settings** to sync your changes to the watch. Saved settings also refresh automatically whenever the app opens while connected to your phone.
 
 ## Compatibility
-Fully compatible with PebbleOS 3.0+ and 4.0+. Tested and optimized across Aplite, Basalt, Chalk, Diorite, and Emery (Pebble Time 2 / CoreDevices) platforms.
+
+Fully compatible with PebbleOS 3.0+ and 4.x (including PebbleOS 4.47+ manifest v2 permissions). Built and tested across **Aplite**, **Basalt**, **Chalk**, **Diorite**, **Emery**, **Flint**, and **Gabbro**.
 
 ## License
+
 Open-source under the MIT License.

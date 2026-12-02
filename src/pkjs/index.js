@@ -257,16 +257,73 @@ function syncTimelinePins(dict, rosterStats) {
   });
 }
 
+function unwrapSettingsDict(rawDict) {
+  var dict = {};
+  if (!rawDict || typeof rawDict !== 'object') return dict;
+  for (var key in rawDict) {
+    if (rawDict[key] !== null && typeof rawDict[key] === 'object' && rawDict[key].value !== undefined) {
+      dict[key] = rawDict[key].value;
+    } else {
+      dict[key] = rawDict[key];
+    }
+  }
+  return dict;
+}
+
+function loadSavedClaySettings() {
+  try {
+    return unwrapSettingsDict(JSON.parse(localStorage.getItem('clay-settings') || "{}"));
+  } catch (err) {
+    return {};
+  }
+}
+
+function buildSettingsPayload(dict, roster, includeDefaults) {
+  var payload = {
+    'CustomJokeMode': roster.mode,
+    'TotalJokeCount': roster.count,
+    'PauseTimeout': 0
+  };
+
+  if (includeDefaults || dict.ScheduleMode !== undefined) payload.ScheduleMode = getInt(dict.ScheduleMode, 0);
+  if (includeDefaults || dict.SpecificHour !== undefined) payload.SpecificHour = getInt(dict.SpecificHour, 12);
+  if (includeDefaults || dict.SpecificMinute !== undefined) payload.SpecificMinute = getInt(dict.SpecificMinute, 0);
+  if (includeDefaults || dict.WindowStartHour !== undefined) payload.WindowStartHour = getInt(dict.WindowStartHour, 9);
+  if (includeDefaults || dict.WindowEndHour !== undefined) payload.WindowEndHour = getInt(dict.WindowEndHour, 17);
+  if (includeDefaults || dict.JokesPerHour !== undefined) payload.JokesPerHour = getInt(dict.JokesPerHour, 1);
+  if (includeDefaults || dict.TimeoutSec !== undefined) payload.TimeoutSec = getInt(dict.TimeoutSec, 30);
+  if (includeDefaults || dict.AlertStyle !== undefined) payload.AlertStyle = getInt(dict.AlertStyle, 0);
+  if (includeDefaults || dict.SoundTune !== undefined) payload.SoundTune = getInt(dict.SoundTune, 1);
+  if (includeDefaults || dict.AlertVolume !== undefined) payload.AlertVolume = getInt(dict.AlertVolume, 100);
+  if (includeDefaults || dict.FontSize !== undefined) payload.FontSize = getInt(dict.FontSize, 2);
+
+  if (includeDefaults || dict.OverrideVolume !== undefined || localStorage.getItem('OverrideVolume') !== null) {
+    var overrideVolumeRaw = dict.OverrideVolume !== undefined ? dict.OverrideVolume : localStorage.getItem('OverrideVolume');
+    payload.OverrideVolume = parseBool(overrideVolumeRaw, false) ? 1 : 0;
+  }
+  if (includeDefaults || dict.DarkMode !== undefined || localStorage.getItem('DarkMode') !== null) {
+    var darkModeRaw = dict.DarkMode !== undefined ? dict.DarkMode : localStorage.getItem('DarkMode');
+    payload.DarkMode = parseBool(darkModeRaw, false) ? 1 : 0;
+  }
+  if (includeDefaults || dict.FlickToDismiss !== undefined || localStorage.getItem('FlickToDismiss') !== null) {
+    var flickRaw = dict.FlickToDismiss !== undefined ? dict.FlickToDismiss : localStorage.getItem('FlickToDismiss');
+    payload.FlickToDismiss = parseBool(flickRaw, true) ? 1 : 0;
+  }
+  if (includeDefaults || dict.EnableTimeline !== undefined || localStorage.getItem('EnableTimeline') !== null) {
+    var timelineRaw = dict.EnableTimeline !== undefined ? dict.EnableTimeline : localStorage.getItem('EnableTimeline');
+    payload.EnableTimeline = parseBool(timelineRaw, true) ? 1 : 0;
+  }
+
+  return payload;
+}
+
 Pebble.addEventListener('ready', function(e) {
   var roster = getRosterStats();
-  Pebble.sendAppMessage({
-    'TotalJokeCount': roster.count,
-    'CustomJokeMode': roster.mode
-  });
+  var dict = loadSavedClaySettings();
+
+  Pebble.sendAppMessage(buildSettingsPayload(dict, roster, false));
 
   setTimeout(function() {
-    var dict = {};
-    try { dict = JSON.parse(localStorage.getItem('clay-settings') || "{}"); } catch(err) {}
     syncTimelinePins(dict, roster);
   }, 3000);
 });
@@ -286,39 +343,25 @@ Pebble.addEventListener('showConfiguration', function(e) {
   Pebble.openURL(url);
 
   try {
-    Pebble.sendAppMessage({ 'TimeoutSec': 0 }, function() {
-      console.log(new Date().toISOString() + " - Timeout override sent. URL length: " + url.length + ". Built in " + elapsed + "ms.");
+    Pebble.sendAppMessage({ 'PauseTimeout': 1 }, function() {
+      console.log(new Date().toISOString() + " - Timeout pause sent. URL length: " + url.length + ". Built in " + elapsed + "ms.");
     }, function(err) {
-      console.log(new Date().toISOString() + " - Failed to send timeout override. URL length: " + url.length + ". Error: " + JSON.stringify(err));
+      console.log(new Date().toISOString() + " - Failed to send timeout pause. URL length: " + url.length + ". Error: " + JSON.stringify(err));
     });
   } catch(err) {
-    console.log(new Date().toISOString() + " - Exception sending timeout message: " + err);
+    console.log(new Date().toISOString() + " - Exception sending timeout pause message: " + err);
   }
 });
 
 Pebble.addEventListener('webviewclosed', function(e) {
   if (e && !e.response) {
-    var savedTimeout = 30;
-    try {
-      var parsed = JSON.parse(localStorage.getItem('clay-settings') || "{}");
-      if (parsed.TimeoutSec !== undefined) savedTimeout = getInt(parsed.TimeoutSec, 30);
-    } catch (err) {}
-    Pebble.sendAppMessage({ 'TimeoutSec': savedTimeout });
+    Pebble.sendAppMessage({ 'PauseTimeout': 0 });
     return;
   }
 
   try {
     var decoded = decodeURIComponent(e.response);
-    var rawDict = JSON.parse(decoded);
-    var dict = {};
-
-    for (var key in rawDict) {
-      if (rawDict[key] !== null && typeof rawDict[key] === 'object' && rawDict[key].value !== undefined) {
-        dict[key] = rawDict[key].value;
-      } else {
-        dict[key] = rawDict[key];
-      }
-    }
+    var dict = unwrapSettingsDict(JSON.parse(decoded));
 
     var jokeMode = dict.CustomJokeMode !== undefined ? dict.CustomJokeMode : (localStorage.getItem('CustomJokeMode') || "0");
     var jokesText = dict.CustomJokesText !== undefined ? dict.CustomJokesText : (localStorage.getItem('CustomJokesText') || "");
@@ -339,26 +382,7 @@ Pebble.addEventListener('webviewclosed', function(e) {
     localStorage.setItem('clay-settings', JSON.stringify(dict));
 
     var roster = getRosterStats();
-
-    var safePayload = {
-      'CustomJokeMode': roster.mode,
-      'ScheduleMode': getInt(dict.ScheduleMode, 0),
-                        'SpecificHour': getInt(dict.SpecificHour, 12),
-                        'SpecificMinute': getInt(dict.SpecificMinute, 0),
-                        'WindowStartHour': getInt(dict.WindowStartHour, 9),
-                        'WindowEndHour': getInt(dict.WindowEndHour, 17),
-                        'JokesPerHour': getInt(dict.JokesPerHour, 1),
-                        'TimeoutSec': getInt(dict.TimeoutSec, 30),
-                        'AlertStyle': getInt(dict.AlertStyle, 0),
-                        'SoundTune': getInt(dict.SoundTune, 1),
-                        'OverrideVolume': isVolumeOverridden ? 1 : 0,
-                        'AlertVolume': getInt(dict.AlertVolume, 100),
-                        'FontSize': getInt(dict.FontSize, 2),
-                        'TotalJokeCount': roster.count,
-                        'DarkMode': parseBool(darkMode, false) ? 1 : 0,
-                        'FlickToDismiss': parseBool(flickToDismiss, true) ? 1 : 0,
-                        'EnableTimeline': isTimelineEnabled ? 1 : 0
-    };
+    var safePayload = buildSettingsPayload(dict, roster, true);
 
     syncTimelinePins(dict, roster);
     Pebble.sendAppMessage(safePayload);

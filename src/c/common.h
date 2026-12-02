@@ -40,11 +40,20 @@ extern bool s_is_phone_ready;
 static inline int32_t clamp_int32(int32_t val, int32_t min, int32_t max) {
     return val < min ? min : (val > max ? max : val);
 }
+static inline int32_t sanitize_timeout_sec(int32_t val) {
+    if (val <= 0) return 0;
+    if (val < 15) return 15;
+    if (val > 120) return 120;
+    return val;
+}
 uint32_t runtime_rand(void);
 
 // UI & Logic hooks invoked from the Comm layer
 void set_display_text(const char *text, bool is_real_joke);
+void relayout_display_text(void);
 void update_ui_colors(void);
+void reset_timeout_timer(void);
+void set_timeout_paused(bool paused);
 void main_reshuffle_jokes(void);
 void load_current_joke(void);
 void schedule_next_joke(void);

@@ -47,8 +47,10 @@ static bool s_flick_ready = false;
 static bool s_is_showing_real_joke = false;
 static bool s_joke_fetch_failed = false;
 static bool s_is_dismissing = false;
+static bool s_timeout_paused = false;
 
 static uint8_t s_heart_status = 0;
+static int32_t s_preview_tune = 0;
 
 static uint16_t *s_joke_order = NULL;
 static uint16_t s_current_index = 0;
@@ -192,17 +194,23 @@ static void dismiss_app(bool animated) {
 }
 
 static void dismiss_app_handler(void *context) {
+    s_timeout_timer = NULL;
     dismiss_app(false);
 }
 
-static void reset_timeout_timer(void) {
+void reset_timeout_timer(void) {
     if (s_timeout_timer) {
         app_timer_cancel(s_timeout_timer);
         s_timeout_timer = NULL;
     }
-    if (s_config.timeout_sec > 0) {
-        s_timeout_timer = app_timer_register(s_config.timeout_sec * 1000, dismiss_app_handler, NULL);
+    if (!s_timeout_paused && s_config.timeout_sec > 0) {
+        s_timeout_timer = app_timer_register((uint32_t)s_config.timeout_sec * 1000, dismiss_app_handler, NULL);
     }
+}
+
+void set_timeout_paused(bool paused) {
+    s_timeout_paused = paused;
+    reset_timeout_timer();
 }
 
 static void flick_ready_handler(void *context) {
@@ -227,6 +235,7 @@ static void heart_timer_cb(void *context) {
 // --- Comm-to-UI Integration hooks ---
 
 void ui_set_heart_status(uint8_t status) {
+    if (s_is_dismissing || !s_heart_layer) return;
     s_heart_status = status;
     layer_set_hidden(s_heart_layer, false);
     if (s_heart_timer) app_timer_cancel(s_heart_timer);
@@ -303,12 +312,14 @@ void schedule_next_joke(void) {
             end_time = mktime(&t_end);
         }
 
+        int32_t window_duration_sec = (int32_t)(end_time - start_time);
+        if (window_duration_sec < 65) window_duration_sec = 65;
+
         if (now > start_time) {
             start_time = now;
         }
 
         int32_t interval = 3600;
-        int32_t window_duration_sec = end_time - start_time;
 
         if (s_config.jokes_per_hour < 0) {
             int32_t jokes_per_day = -s_config.jokes_per_hour;
@@ -336,6 +347,10 @@ void schedule_next_joke(void) {
         }
     }
 
+    if (target <= now) {
+        target = now + 65;
+    }
+
     wakeup_cancel_all();
 
     WakeupId id;
@@ -351,6 +366,9 @@ void schedule_next_joke(void) {
     if (id >= 0) {
         s_current_wakeup_id = id;
         persist_write_int(PERSIST_KEY_WAKEUP_ID, s_current_wakeup_id);
+    } else {
+        s_current_wakeup_id = -1;
+        persist_write_int(PERSIST_KEY_WAKEUP_ID, -1);
     }
 }
 
@@ -448,6 +466,11 @@ void set_display_text(const char *text, bool is_real_joke) {
     scroll_layer_set_content_offset(s_scroll_layer, GPointZero, false);
 
     layer_mark_dirty(s_joke_layer);
+}
+
+void relayout_display_text(void) {
+    if (!s_main_window || !s_joke_layer || !s_scroll_layer) return;
+    set_display_text(s_current_joke_buffer, s_is_showing_real_joke);
 }
 
 static void load_builtin_joke(uint16_t joke_id) {
@@ -617,18 +640,24 @@ static void select_long_click_handler(ClickRecognizerRef recognizer, void *conte
 
 static void cycle_tune_up_handler(ClickRecognizerRef recognizer, void *context) {
     if (!watch_has_speaker()) return;
-    s_config.sound_tune++;
-    if (s_config.sound_tune > 8) s_config.sound_tune = 1;
-    persist_write_data(PERSIST_KEY_CONFIG, &s_config, sizeof(AppConfig));
-    play_alert();
+    reset_timeout_timer();
+    if (s_preview_tune == 0) {
+        s_preview_tune = (s_config.sound_tune >= 1 && s_config.sound_tune <= 7) ? s_config.sound_tune : 0;
+    }
+    s_preview_tune++;
+    if (s_preview_tune > 7) s_preview_tune = 1;
+    play_tune_preview(s_preview_tune);
 }
 
 static void cycle_tune_down_handler(ClickRecognizerRef recognizer, void *context) {
     if (!watch_has_speaker()) return;
-    s_config.sound_tune--;
-    if (s_config.sound_tune < 1) s_config.sound_tune = 8;
-    persist_write_data(PERSIST_KEY_CONFIG, &s_config, sizeof(AppConfig));
-    play_alert();
+    reset_timeout_timer();
+    if (s_preview_tune == 0) {
+        s_preview_tune = (s_config.sound_tune >= 1 && s_config.sound_tune <= 7) ? s_config.sound_tune : 1;
+    }
+    s_preview_tune--;
+    if (s_preview_tune < 1) s_preview_tune = 7;
+    play_tune_preview(s_preview_tune);
 }
 
 static void click_config_provider(void *context) {
@@ -801,11 +830,11 @@ static void main_window_unload(Window *window) {
 
 // --- App Lifecycle ---
 
-static void init(void) {
+static bool init(void) {
     if (persist_exists(PERSIST_KEY_CONFIG)) {
-        size_t read_size = persist_get_size(PERSIST_KEY_CONFIG);
-        if (read_size <= sizeof(AppConfig)) {
-            persist_read_data(PERSIST_KEY_CONFIG, &s_config, read_size);
+        int read_size = persist_get_size(PERSIST_KEY_CONFIG);
+        if (read_size > 0 && (size_t)read_size <= sizeof(AppConfig)) {
+            persist_read_data(PERSIST_KEY_CONFIG, &s_config, (size_t)read_size);
 
             s_config.jokes_per_hour = s_config.jokes_per_hour == 0 ? 1 : s_config.jokes_per_hour;
             s_config.mode = clamp_int32(s_config.mode, 0, 1);
@@ -813,10 +842,16 @@ static void init(void) {
             s_config.spec_minute = clamp_int32(s_config.spec_minute, 0, 59);
             s_config.win_start = clamp_int32(s_config.win_start, 0, 23);
             s_config.win_end = clamp_int32(s_config.win_end, 0, 23);
-            s_config.timeout_sec = (s_config.timeout_sec > 0 && s_config.timeout_sec < 15) ? 15 : s_config.timeout_sec;
+            s_config.timeout_sec = sanitize_timeout_sec(s_config.timeout_sec);
+            s_config.override_volume = s_config.override_volume != 0 ? 1 : 0;
+            s_config.alert_volume = clamp_int32(s_config.alert_volume, 0, 100);
             s_config.alert_style = clamp_int32(s_config.alert_style, 0, 3);
             s_config.sound_tune = clamp_int32(s_config.sound_tune, 1, 8);
             s_config.font_size = clamp_int32(s_config.font_size, 0, 3);
+            s_config.total_joke_count = clamp_int32(s_config.total_joke_count, 0, 4096);
+            s_config.dark_mode = s_config.dark_mode != 0 ? 1 : 0;
+            s_config.flick_to_dismiss = s_config.flick_to_dismiss != 0 ? 1 : 0;
+            s_config.enable_timeline = s_config.enable_timeline != 0 ? 1 : 0;
             s_config.custom_joke_mode = clamp_int32(s_config.custom_joke_mode, 0, 2);
         }
     }
@@ -834,8 +869,11 @@ static void init(void) {
     }
 
     if (launch_reason() == APP_LAUNCH_WAKEUP && quiet_time_is_active()) {
+        WakeupId id = 0;
+        int32_t reason = 0;
+        wakeup_get_launch_event(&id, &reason);
         schedule_next_joke();
-        return;
+        return false;
     }
 
     if (s_config.total_joke_count == 0 && s_config.custom_joke_mode == 0) {
@@ -867,6 +905,7 @@ static void init(void) {
     });
 
     window_stack_push(s_main_window, true);
+    return true;
 }
 
 static void deinit(void) {
@@ -881,7 +920,8 @@ static void deinit(void) {
 }
 
 int main(void) {
-    init();
-    app_event_loop();
-    deinit();
+    if (init()) {
+        app_event_loop();
+        deinit();
+    }
 }

@@ -56,8 +56,18 @@ static void deferred_joke_request_cb(void *context) {
 static int32_t get_int_from_tuple(Tuple *t) {
     if (!t) return 0;
     if (t->type == TUPLE_CSTRING) return atoi(t->value->cstring);
-    if (t->type == TUPLE_UINT) return t->value->uint32;
-    if (t->type == TUPLE_INT) return t->value->int32;
+    if (t->type == TUPLE_UINT) {
+        if (t->length == 1) return (int32_t)t->value->uint8;
+        if (t->length == 2) return (int32_t)t->value->uint16;
+        if (t->length == 4) return (int32_t)t->value->uint32;
+        return 0;
+    }
+    if (t->type == TUPLE_INT) {
+        if (t->length == 1) return (int32_t)t->value->int8;
+        if (t->length == 2) return (int32_t)t->value->int16;
+        if (t->length == 4) return t->value->int32;
+        return 0;
+    }
     return 0;
 }
 
@@ -113,127 +123,212 @@ static void inbox_received_handler(DictionaryIterator *iter, void *context) {
         return;
     }
 
+    bool config_changed = false;
+    bool has_config_key = false;
     bool should_reshuffle = false;
     bool should_update_colors = false;
     bool should_reschedule = false;
     bool should_reload_joke = false;
+    bool should_relayout = false;
+    bool should_reset_timeout = false;
+
+    Tuple *pause_t = dict_find(iter, MESSAGE_KEY_PauseTimeout);
+    bool has_pause_update = (pause_t != NULL);
+    bool pause_state = has_pause_update ? (get_int_from_tuple(pause_t) != 0) : false;
 
     Tuple *mode_t = dict_find(iter, MESSAGE_KEY_ScheduleMode);
     if (mode_t) {
+        has_config_key = true;
         int32_t new_mode = clamp_int32(get_int_from_tuple(mode_t), 0, 1);
         if (s_config.mode != new_mode) {
             s_config.mode = new_mode;
+            config_changed = true;
             should_reschedule = true;
         }
     }
 
     Tuple *custom_mode_t = dict_find(iter, MESSAGE_KEY_CustomJokeMode);
     if (custom_mode_t) {
+        has_config_key = true;
         int32_t new_c_mode = clamp_int32(get_int_from_tuple(custom_mode_t), 0, 2);
         if (s_config.custom_joke_mode != new_c_mode) {
             s_config.custom_joke_mode = new_c_mode;
+            config_changed = true;
             should_reload_joke = true;
         }
     }
 
     Tuple *spec_hr_t = dict_find(iter, MESSAGE_KEY_SpecificHour);
     if (spec_hr_t) {
+        has_config_key = true;
         int32_t new_hr = clamp_int32(get_int_from_tuple(spec_hr_t), 0, 23);
         if (s_config.spec_hour != new_hr) {
             s_config.spec_hour = new_hr;
+            config_changed = true;
             should_reschedule = true;
         }
     }
 
     Tuple *spec_min_t = dict_find(iter, MESSAGE_KEY_SpecificMinute);
     if (spec_min_t) {
+        has_config_key = true;
         int32_t new_min = clamp_int32(get_int_from_tuple(spec_min_t), 0, 59);
         if (s_config.spec_minute != new_min) {
             s_config.spec_minute = new_min;
+            config_changed = true;
             should_reschedule = true;
         }
     }
 
     Tuple *win_st_t = dict_find(iter, MESSAGE_KEY_WindowStartHour);
     if (win_st_t) {
+        has_config_key = true;
         int32_t new_wsh = clamp_int32(get_int_from_tuple(win_st_t), 0, 23);
         if (s_config.win_start != new_wsh) {
             s_config.win_start = new_wsh;
+            config_changed = true;
             should_reschedule = true;
         }
     }
 
     Tuple *win_end_t = dict_find(iter, MESSAGE_KEY_WindowEndHour);
     if (win_end_t) {
+        has_config_key = true;
         int32_t new_weh = clamp_int32(get_int_from_tuple(win_end_t), 0, 23);
         if (s_config.win_end != new_weh) {
             s_config.win_end = new_weh;
+            config_changed = true;
             should_reschedule = true;
         }
     }
 
     Tuple *jokes_t = dict_find(iter, MESSAGE_KEY_JokesPerHour);
     if (jokes_t) {
+        has_config_key = true;
         int32_t new_jph = get_int_from_tuple(jokes_t);
         new_jph = new_jph == 0 ? 1 : new_jph;
         if (s_config.jokes_per_hour != new_jph) {
             s_config.jokes_per_hour = new_jph;
+            config_changed = true;
             should_reschedule = true;
         }
     }
 
     Tuple *timeout_t = dict_find(iter, MESSAGE_KEY_TimeoutSec);
     if (timeout_t) {
-        int32_t to = get_int_from_tuple(timeout_t);
-        s_config.timeout_sec = (to > 0 && to < 15) ? 15 : to;
+        has_config_key = true;
+        int32_t new_to = sanitize_timeout_sec(get_int_from_tuple(timeout_t));
+        if (s_config.timeout_sec != new_to) {
+            s_config.timeout_sec = new_to;
+            config_changed = true;
+            should_reset_timeout = true;
+        }
     }
 
     Tuple *alert_t = dict_find(iter, MESSAGE_KEY_AlertStyle);
-    if (alert_t) s_config.alert_style = clamp_int32(get_int_from_tuple(alert_t), 0, 3);
+    if (alert_t) {
+        has_config_key = true;
+        int32_t new_alert = clamp_int32(get_int_from_tuple(alert_t), 0, 3);
+        if (s_config.alert_style != new_alert) {
+            s_config.alert_style = new_alert;
+            config_changed = true;
+        }
+    }
 
     Tuple *override_vol_t = dict_find(iter, MESSAGE_KEY_OverrideVolume);
-    if (override_vol_t) s_config.override_volume = get_int_from_tuple(override_vol_t) != 0 ? 1 : 0;
+    if (override_vol_t) {
+        has_config_key = true;
+        int32_t new_ov = get_int_from_tuple(override_vol_t) != 0 ? 1 : 0;
+        if (s_config.override_volume != new_ov) {
+            s_config.override_volume = new_ov;
+            config_changed = true;
+        }
+    }
 
     Tuple *vol_t = dict_find(iter, MESSAGE_KEY_AlertVolume);
-    if (vol_t) s_config.alert_volume = clamp_int32(get_int_from_tuple(vol_t), 0, 100);
+    if (vol_t) {
+        has_config_key = true;
+        int32_t new_vol = clamp_int32(get_int_from_tuple(vol_t), 0, 100);
+        if (s_config.alert_volume != new_vol) {
+            s_config.alert_volume = new_vol;
+            config_changed = true;
+        }
+    }
 
     Tuple *sound_t = dict_find(iter, MESSAGE_KEY_SoundTune);
-    if (sound_t) s_config.sound_tune = clamp_int32(get_int_from_tuple(sound_t), 1, 8);
+    if (sound_t) {
+        has_config_key = true;
+        int32_t new_tune = clamp_int32(get_int_from_tuple(sound_t), 1, 8);
+        if (s_config.sound_tune != new_tune) {
+            s_config.sound_tune = new_tune;
+            config_changed = true;
+        }
+    }
 
     Tuple *font_size_t = dict_find(iter, MESSAGE_KEY_FontSize);
-    if (font_size_t) s_config.font_size = clamp_int32(get_int_from_tuple(font_size_t), 0, 3);
+    if (font_size_t) {
+        has_config_key = true;
+        int32_t new_font = clamp_int32(get_int_from_tuple(font_size_t), 0, 3);
+        if (s_config.font_size != new_font) {
+            s_config.font_size = new_font;
+            config_changed = true;
+            should_relayout = true;
+        }
+    }
 
     Tuple *dark_mode_t = dict_find(iter, MESSAGE_KEY_DarkMode);
     if (dark_mode_t) {
+        has_config_key = true;
         int32_t new_dark_mode = get_int_from_tuple(dark_mode_t) != 0 ? 1 : 0;
         if (s_config.dark_mode != new_dark_mode) {
             s_config.dark_mode = new_dark_mode;
+            config_changed = true;
             should_update_colors = true;
         }
     }
 
     Tuple *flick_t = dict_find(iter, MESSAGE_KEY_FlickToDismiss);
     if (flick_t) {
-        s_config.flick_to_dismiss = get_int_from_tuple(flick_t) != 0 ? 1 : 0;
+        has_config_key = true;
+        int32_t new_flick = get_int_from_tuple(flick_t) != 0 ? 1 : 0;
+        if (s_config.flick_to_dismiss != new_flick) {
+            s_config.flick_to_dismiss = new_flick;
+            config_changed = true;
+        }
     }
 
     Tuple *timeline_t = dict_find(iter, MESSAGE_KEY_EnableTimeline);
     if (timeline_t) {
-        s_config.enable_timeline = get_int_from_tuple(timeline_t) != 0 ? 1 : 0;
+        has_config_key = true;
+        int32_t new_tl = get_int_from_tuple(timeline_t) != 0 ? 1 : 0;
+        if (s_config.enable_timeline != new_tl) {
+            s_config.enable_timeline = new_tl;
+            config_changed = true;
+        }
     }
 
     Tuple *count_t = dict_find(iter, MESSAGE_KEY_TotalJokeCount);
     if (count_t) {
+        has_config_key = true;
         s_is_phone_ready = true;
-        int32_t new_count = get_int_from_tuple(count_t);
+        int32_t new_count = clamp_int32(get_int_from_tuple(count_t), 0, 4096);
         if (s_config.total_joke_count != new_count) {
             s_config.total_joke_count = new_count;
+            config_changed = true;
             should_reshuffle = true;
             should_reload_joke = true;
         }
     }
 
-    persist_write_data(PERSIST_KEY_CONFIG, &s_config, sizeof(AppConfig));
+    if (config_changed) {
+        persist_write_data(PERSIST_KEY_CONFIG, &s_config, sizeof(AppConfig));
+    }
+
+    if (has_pause_update) {
+        set_timeout_paused(pause_state);
+    } else if (should_reset_timeout) {
+        reset_timeout_timer();
+    }
 
     if (should_update_colors) {
         update_ui_colors();
@@ -245,11 +340,13 @@ static void inbox_received_handler(DictionaryIterator *iter, void *context) {
 
     if (should_reload_joke) {
         load_current_joke();
+    } else if (should_relayout) {
+        relayout_display_text();
     }
 
     if (should_reschedule) {
         schedule_next_joke();
-    } else {
+    } else if (has_config_key) {
         ensure_wakeup_scheduled();
     }
 }
@@ -295,11 +392,11 @@ void comm_request_joke(uint16_t joke_id) {
 }
 
 void comm_send_favourite(const char *joke) {
-    s_pending_req = REQ_FAVOURITE;
     DictionaryIterator *iter;
     if (app_message_outbox_begin(&iter) == APP_MSG_OK) {
         dict_write_cstring(iter, MESSAGE_KEY_FavouriteJoke, joke);
         if (app_message_outbox_send() == APP_MSG_OK) {
+            s_pending_req = REQ_FAVOURITE;
             ui_set_heart_status(1);
         } else {
             ui_set_heart_status(2);

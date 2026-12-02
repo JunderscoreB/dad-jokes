@@ -1,7 +1,7 @@
 {
   "name": "Dad Jokes",
   "author": "J_B",
-  "version": "1.6.2",
+  "version": "1.6.3",
   "keywords": [
     "pebble-app"
   ],
@@ -13,6 +13,19 @@
     "displayName": "Dad Jokes",
     "uuid": "4d5b52c3-3503-477c-b0aa-ab03ed1e8990",
     "sdkVersion": "3",
+    "manifestVersion": 2,
+    "usesPermissions": [
+      {
+        "name": "Internet",
+        "parameters": {
+          "domains": [
+            "timeline-api.rebble.io"
+          ]
+        },
+        "reason": "Push optional daily 'Joke of the Day' pins to your Timeline",
+        "required": false
+      }
+    ],
     "enableMultiJS": true,
     "targetPlatforms": [
       "aplite",
@@ -46,7 +59,8 @@
       "FlickToDismiss": 10016,
       "TotalJokeCount": 10017,
       "OverrideVolume": 10018,
-      "FavouriteJoke": 10019
+      "FavouriteJoke": 10019,
+      "PauseTimeout": 10020
     },
     "resources": {
       "media": [

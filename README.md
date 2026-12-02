@@ -1,6 +1,6 @@
 # Dad Jokes for PebbleOS
 
-A charming, highly configurable Pebble smartwatch app that delivers a healthy dose of groans right to your wrist. Version 1.4 brings Rebble Timeline integration, advanced polyphonic audio alerts, and deep customization to both modern Pebble hardware and classic devices.
+A charming, highly configurable Pebble smartwatch app that delivers a healthy dose of groans right to your wrist. Version 1.6.2 brings Rebble Timeline integration, advanced polyphonic audio alerts, and deep customization to both modern Pebble hardware and classic devices.
 
 ## Features
 

@@ -171,7 +171,15 @@
           { "label": "Super Mario Theme", "value": "5" },
           { "label": "Mexican Hat Dance", "value": "6" },
           { "label": "Zelda Theme", "value": "7" },
-          { "label": "Random", "value": "8" }
+          { "label": "Random", "value": "8" },
+          { "label": "Jingle Bells (Christmas)", "value": "9" },
+          { "label": "We Wish You a Merry Christmas", "value": "10" },
+          { "label": "Deck the Halls (Christmas)", "value": "11" },
+          { "label": "Toccata & Fugue (Halloween)", "value": "12" },
+          { "label": "Hall of the Mountain King (Halloween)", "value": "13" },
+          { "label": "Turkey in the Straw (Thanksgiving)", "value": "14" },
+          { "label": "Auld Lang Syne (New Year's)", "value": "15" },
+          { "label": "Imperial March (Star Wars Day)", "value": "16" }
         ]
       },
       {
@@ -215,6 +223,13 @@
           { "label": "Large", "value": "2" },
           { "label": "Extra Large", "value": "3" }
         ]
+      },
+      {
+        "type": "toggle",
+        "messageKey": "SwipeToZoom",
+        "label": "Dynamic Font Size (Swipe)",
+        "description": "Swipe right to increase or left to decrease font size on touchscreen watches.",
+        "defaultValue": false
       }
     ]
   },
@@ -234,6 +249,29 @@
           { "label": "Use Built-In Only", "value": "0" },
           { "label": "Mix Built-In & Custom", "value": "1" },
           { "label": "Custom Only (Override)", "value": "2" }
+        ]
+      },
+      {
+        "type": "toggle",
+        "messageKey": "HolidayMode",
+        "label": "Holiday Mode",
+        "description": "Automatically tell seasonal jokes during holidays.",
+        "defaultValue": true
+      },
+      {
+        "type": "select",
+        "messageKey": "HolidayJokeLimit",
+        "defaultValue": "0",
+        "label": "Holiday Joke Limit",
+        "description": "Cap how many holiday jokes appear per day or hour before switching back to regular jokes.",
+        "options": [
+          { "label": "No Limit", "value": "0" },
+          { "label": "1 per day", "value": "-1" },
+          { "label": "2 per day", "value": "-2" },
+          { "label": "3 per day", "value": "-3" },
+          { "label": "1 per hour", "value": "1" },
+          { "label": "2 per hour", "value": "2" },
+          { "label": "3 per hour", "value": "3" }
         ]
       },
       {

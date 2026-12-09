@@ -2,6 +2,22 @@ var Clay = require('@rebble/clay');
 var clayConfig = require('./config.json');
 var customClay = require('./custom-clay.js');
 var BUILT_IN_JOKES = require('./jokes.js');
+var HOLIDAY_JOKES = require('./holiday_jokes.js');
+
+var HOLIDAY_ORDER = [
+  'christmas',
+  'thanksgiving',
+  'halloween',
+  'easter',
+  'st_patricks',
+  'valentines',
+  'new_years',
+  'star_wars_day',
+  'pi_day',
+  'fathers_day'
+];
+
+var knownJokeIndexCache = null;
 
 var clay = new Clay(clayConfig, customClay, { autoHandleEvents: false });
 
@@ -84,6 +100,96 @@ function truncateByBytes(str, maxBytes) {
     result = result.substring(0, lastSpaceIdx);
   }
   return result;
+}
+
+function sanitizeJokeForCustomList(str) {
+  if (!str) return "";
+  var cleaned = normalizeString(str)
+    .replace(/\\n/g, ' ')
+    .replace(/\r?\n/g, ' ')
+    .replace(/\|/g, '/')
+    .trim();
+  return truncateByBytes(cleaned, 480);
+}
+
+function normalizeForFavKey(str) {
+  return sanitizeJokeForCustomList(str).toLowerCase();
+}
+
+function getKnownJokeIndex() {
+  if (knownJokeIndexCache) return knownJokeIndexCache;
+
+  var map = {};
+  var bitIdx = 0;
+
+  for (var i = 0; i < BUILT_IN_JOKES.length; i++) {
+    var bKey = normalizeForFavKey(BUILT_IN_JOKES[i]);
+    if (bKey) {
+      if (!map[bKey]) map[bKey] = [];
+      map[bKey].push(bitIdx);
+    }
+    bitIdx++;
+  }
+
+  for (var h = 0; h < HOLIDAY_ORDER.length; h++) {
+    var pool = HOLIDAY_JOKES[HOLIDAY_ORDER[h]] || [];
+    for (var j = 0; j < pool.length; j++) {
+      var hKey = normalizeForFavKey(pool[j]);
+      if (hKey) {
+        if (!map[hKey]) map[hKey] = [];
+        map[hKey].push(bitIdx);
+      }
+      bitIdx++;
+    }
+  }
+
+  knownJokeIndexCache = {
+    totalBits: bitIdx,
+    map: map
+  };
+  return knownJokeIndexCache;
+}
+
+function isKnownBuiltInOrHolidayJoke(jokeStr) {
+  var key = normalizeForFavKey(jokeStr);
+  if (!key) return false;
+  return Boolean(getKnownJokeIndex().map[key]);
+}
+
+function buildFavouriteMask(customJokes) {
+  var index = getKnownJokeIndex();
+  var byteLen = Math.ceil(index.totalBits / 8);
+  var bytes = new Array(byteLen);
+  for (var b = 0; b < byteLen; b++) {
+    bytes[b] = 0;
+  }
+
+  if (!customJokes || customJokes.length === 0) {
+    return bytes;
+  }
+
+  for (var i = 0; i < customJokes.length; i++) {
+    var key = normalizeForFavKey(customJokes[i]);
+    var bits = index.map[key];
+    if (bits) {
+      for (var k = 0; k < bits.length; k++) {
+        var idx = bits[k];
+        bytes[idx >> 3] |= (1 << (idx & 7));
+      }
+    }
+  }
+
+  return bytes;
+}
+
+function sendFavouriteMask(customJokes) {
+  var mask = buildFavouriteMask(customJokes);
+  Pebble.sendAppMessage({ 'FavouriteMask': mask }, function() {}, function(err) {
+    console.log('Failed to send FavouriteMask, retrying once: ' + JSON.stringify(err));
+    setTimeout(function() {
+      Pebble.sendAppMessage({ 'FavouriteMask': mask });
+    }, 500);
+  });
 }
 
 function getRosterStats() {
@@ -179,9 +285,129 @@ function deletePin(pinId, token) {
   request.send();
 }
 
+function isLeapYear(year) {
+  return (year % 4 === 0 && year % 100 !== 0) || (year % 400 === 0);
+}
+
+function dayOfYear(year, month, day) {
+  var daysBeforeMonth = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
+  var doy = daysBeforeMonth[month - 1] + day;
+  if (month > 2 && isLeapYear(year)) doy += 1;
+  return doy;
+}
+
+// Mirrors holiday_compute_easter() in src/c/holidays.c
+function computeEaster(year) {
+  var a = year % 19;
+  var b = Math.floor(year / 100);
+  var c = year % 100;
+  var d = Math.floor(b / 4);
+  var e = b % 4;
+  var f = Math.floor((b + 8) / 25);
+  var g = Math.floor((b - f + 1) / 3);
+  var h = (19 * a + b - d - g + 15) % 30;
+  var i = Math.floor(c / 4);
+  var k = c % 4;
+  var l = (32 + 2 * e + 2 * i - h - k) % 7;
+  var m = Math.floor((a + 11 * h + 22 * l) / 451);
+  var month = Math.floor((h + l - 7 * m + 114) / 31);
+  var day = ((h + l - 7 * m + 114) % 31) + 1;
+  return { month: month, day: day };
+}
+
+// Mirrors holiday_compute_fathers_day() in src/c/holidays.c
+function computeFathersDay(year) {
+  var june1Dow = new Date(year, 5, 1).getDay();
+  var firstSunday = 1 + ((7 - june1Dow) % 7);
+  return firstSunday + 14;
+}
+
+// Mirrors holiday_get_active_for_date() in src/c/holidays.c
+function getActiveHolidayForDate(date) {
+  var year = date.getFullYear();
+  var month = date.getMonth() + 1;
+  var day = date.getDate();
+
+  if (month === 3 && day === 14) return 'pi_day';
+  if (month === 5 && day === 4) return 'star_wars_day';
+
+  if (month === 3 && day >= 11 && day <= 17) return 'st_patricks';
+  if (month === 2 && day >= 8 && day <= 14) return 'valentines';
+
+  if (month === 3 || month === 4) {
+    var easter = computeEaster(year);
+    var diff = dayOfYear(year, easter.month, easter.day) - dayOfYear(year, month, day);
+    if (diff >= 0 && diff <= 6) return 'easter';
+  }
+
+  if (month === 6) {
+    var fathersDay = computeFathersDay(year);
+    if (day >= fathersDay - 6 && day <= fathersDay) return 'fathers_day';
+  }
+
+  if ((month === 12 && day >= 26) || (month === 1 && day <= 3)) return 'new_years';
+
+  if (month === 10) return 'halloween';
+  if (month === 11) return 'thanksgiving';
+  if (month === 12 && day <= 25) return 'christmas';
+
+  return null;
+}
+
+function loadHolidayTimelineDecks() {
+  try {
+    var parsed = JSON.parse(localStorage.getItem('holiday-timeline-decks') || "{}");
+    return (parsed && typeof parsed === 'object') ? parsed : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+function drawNextHolidayTimelineJoke(holidayKey, pool, decks) {
+  if (!pool || pool.length === 0) return "";
+
+  var entry = decks[holidayKey];
+  if (!entry || typeof entry !== 'object') {
+    entry = { seen: [], lastIdx: -1 };
+  }
+
+  var seenMap = {};
+  var validSeen = [];
+  if (Array.isArray(entry.seen)) {
+    for (var i = 0; i < entry.seen.length; i++) {
+      var idx = entry.seen[i];
+      if (typeof idx === 'number' && idx >= 0 && idx < pool.length && !seenMap[idx]) {
+        seenMap[idx] = true;
+        validSeen.push(idx);
+      }
+    }
+  }
+
+  var unseen = [];
+  for (var j = 0; j < pool.length; j++) {
+    if (!seenMap[j]) {
+      unseen.push(j);
+    }
+  }
+
+  if (unseen.length === 0) {
+    validSeen = [];
+    for (var k = 0; k < pool.length; k++) {
+      if (pool.length > 1 && k === entry.lastIdx) continue;
+      unseen.push(k);
+    }
+  }
+
+  var chosen = unseen[Math.floor(Math.random() * unseen.length)];
+  validSeen.push(chosen);
+  decks[holidayKey] = { seen: validSeen, lastIdx: chosen };
+  return pool[chosen];
+}
+
 function syncTimelinePins(dict, rosterStats) {
   Pebble.getTimelineToken(function(token) {
     var isTimelineEnabled = parseBool(dict.EnableTimeline !== undefined ? dict.EnableTimeline : localStorage.getItem('EnableTimeline'), true);
+    var isHolidayMode = parseBool(dict.HolidayMode !== undefined ? dict.HolidayMode : localStorage.getItem('HolidayMode'), true);
 
     var state = {};
     try {
@@ -196,7 +422,8 @@ function syncTimelinePins(dict, rosterStats) {
                           getInt(dict.WindowEndHour, 17),
                           rosterStats.mode,
                           rosterStats.count,
-                          'v2'
+                          isHolidayMode ? 1 : 0,
+                          'v3'
     ].join('|');
 
     var now = new Date();
@@ -213,6 +440,8 @@ function syncTimelinePins(dict, rosterStats) {
     var schedMode = getInt(dict.ScheduleMode, 0);
     var cursorDate = new Date(now.getTime());
     var activePinIds = {};
+    var holidayDecks = loadHolidayTimelineDecks();
+    var holidayDecksDirty = false;
 
     for (var dayOffset = 0; dayOffset < 3; dayOffset++) {
       var targetDate = getNextOccurrence(schedMode, dict, cursorDate);
@@ -223,14 +452,28 @@ function syncTimelinePins(dict, rosterStats) {
         newState[dateStr] = state[dateStr];
         activePinIds[pinId] = true;
       } else {
-        var useBuiltIn = false;
-        if (rosterStats.mode === 0) useBuiltIn = true;
-        else if (rosterStats.mode === 2) useBuiltIn = (rosterStats.customJokes.length === 0);
-        else useBuiltIn = (rosterStats.customJokes.length === 0) || (Math.random() < 0.5);
+        var activeHoliday = (isHolidayMode && rosterStats.mode !== 2) ? getActiveHolidayForDate(targetDate) : null;
+        var holidayPool = (activeHoliday && HOLIDAY_JOKES[activeHoliday]) ? HOLIDAY_JOKES[activeHoliday] : [];
+        var rawJoke = "";
 
-        var rawJoke = useBuiltIn
-        ? BUILT_IN_JOKES[Math.floor(Math.random() * BUILT_IN_JOKES.length)]
-        : rosterStats.customJokes[Math.floor(Math.random() * rosterStats.customJokes.length)];
+        if (holidayPool.length > 0) {
+          var useHoliday = (rosterStats.mode === 0) || (rosterStats.customJokes.length === 0) || (Math.random() < 0.5);
+          if (useHoliday) {
+            rawJoke = drawNextHolidayTimelineJoke(activeHoliday, holidayPool, holidayDecks);
+            holidayDecksDirty = true;
+          } else {
+            rawJoke = rosterStats.customJokes[Math.floor(Math.random() * rosterStats.customJokes.length)];
+          }
+        } else {
+          var useBuiltIn = false;
+          if (rosterStats.mode === 0) useBuiltIn = true;
+          else if (rosterStats.mode === 2) useBuiltIn = (rosterStats.customJokes.length === 0);
+          else useBuiltIn = (rosterStats.customJokes.length === 0) || (Math.random() < 0.5);
+
+          rawJoke = useBuiltIn
+            ? BUILT_IN_JOKES[Math.floor(Math.random() * BUILT_IN_JOKES.length)]
+            : rosterStats.customJokes[Math.floor(Math.random() * rosterStats.customJokes.length)];
+        }
 
         var jokeText = truncateByBytes(normalizeString(rawJoke), 480);
 
@@ -252,6 +495,9 @@ function syncTimelinePins(dict, rosterStats) {
     });
 
     localStorage.setItem('timeline-state', JSON.stringify(newState));
+    if (holidayDecksDirty) {
+      localStorage.setItem('holiday-timeline-decks', JSON.stringify(holidayDecks));
+    }
   }, function(error) {
     console.log('Failed to obtain timeline token: ' + error);
   });
@@ -313,6 +559,17 @@ function buildSettingsPayload(dict, roster, includeDefaults) {
     var timelineRaw = dict.EnableTimeline !== undefined ? dict.EnableTimeline : localStorage.getItem('EnableTimeline');
     payload.EnableTimeline = parseBool(timelineRaw, true) ? 1 : 0;
   }
+  if (includeDefaults || dict.HolidayMode !== undefined || localStorage.getItem('HolidayMode') !== null) {
+    var holidayModeRaw = dict.HolidayMode !== undefined ? dict.HolidayMode : localStorage.getItem('HolidayMode');
+    payload.HolidayMode = parseBool(holidayModeRaw, true) ? 1 : 0;
+  }
+  if (includeDefaults || dict.HolidayJokeLimit !== undefined) {
+    payload.HolidayJokeLimit = getInt(dict.HolidayJokeLimit, 0);
+  }
+  if (includeDefaults || dict.SwipeToZoom !== undefined || localStorage.getItem('SwipeToZoom') !== null) {
+    var swipeZoomRaw = dict.SwipeToZoom !== undefined ? dict.SwipeToZoom : localStorage.getItem('SwipeToZoom');
+    payload.SwipeToZoom = parseBool(swipeZoomRaw, false) ? 1 : 0;
+  }
 
   return payload;
 }
@@ -321,7 +578,11 @@ Pebble.addEventListener('ready', function(e) {
   var roster = getRosterStats();
   var dict = loadSavedClaySettings();
 
-  Pebble.sendAppMessage(buildSettingsPayload(dict, roster, false));
+  Pebble.sendAppMessage(buildSettingsPayload(dict, roster, false), function() {
+    sendFavouriteMask(roster.customJokes);
+  }, function() {
+    sendFavouriteMask(roster.customJokes);
+  });
 
   setTimeout(function() {
     syncTimelinePins(dict, roster);
@@ -369,9 +630,13 @@ Pebble.addEventListener('webviewclosed', function(e) {
     var flickToDismiss = dict.FlickToDismiss !== undefined ? dict.FlickToDismiss : (localStorage.getItem('FlickToDismiss') || "1");
     var enableTimelineRaw = dict.EnableTimeline !== undefined ? dict.EnableTimeline : (localStorage.getItem('EnableTimeline') || "1");
     var overrideVolumeRaw = dict.OverrideVolume !== undefined ? dict.OverrideVolume : (localStorage.getItem('OverrideVolume') || "0");
+    var holidayModeRaw = dict.HolidayMode !== undefined ? dict.HolidayMode : (localStorage.getItem('HolidayMode') || "1");
+    var swipeToZoomRaw = dict.SwipeToZoom !== undefined ? dict.SwipeToZoom : (localStorage.getItem('SwipeToZoom') || "0");
 
     var isTimelineEnabled = parseBool(enableTimelineRaw, true);
     var isVolumeOverridden = parseBool(overrideVolumeRaw, false);
+    var isHolidayModeEnabled = parseBool(holidayModeRaw, true);
+    var isSwipeToZoomEnabled = parseBool(swipeToZoomRaw, false);
 
     localStorage.setItem('CustomJokeMode', jokeMode.toString());
     localStorage.setItem('CustomJokesText', jokesText);
@@ -379,13 +644,19 @@ Pebble.addEventListener('webviewclosed', function(e) {
     localStorage.setItem('FlickToDismiss', parseBool(flickToDismiss, true).toString());
     localStorage.setItem('EnableTimeline', isTimelineEnabled ? "1" : "0");
     localStorage.setItem('OverrideVolume', isVolumeOverridden ? "1" : "0");
+    localStorage.setItem('HolidayMode', isHolidayModeEnabled ? "1" : "0");
+    localStorage.setItem('SwipeToZoom', isSwipeToZoomEnabled ? "1" : "0");
     localStorage.setItem('clay-settings', JSON.stringify(dict));
 
     var roster = getRosterStats();
     var safePayload = buildSettingsPayload(dict, roster, true);
 
     syncTimelinePins(dict, roster);
-    Pebble.sendAppMessage(safePayload);
+    Pebble.sendAppMessage(safePayload, function() {
+      sendFavouriteMask(roster.customJokes);
+    }, function() {
+      sendFavouriteMask(roster.customJokes);
+    });
   } catch (err) {
     console.log('Error parsing configuration response: ' + err);
   }
@@ -393,42 +664,67 @@ Pebble.addEventListener('webviewclosed', function(e) {
 
 Pebble.addEventListener('appmessage', function(e) {
   if (typeof e.payload.FavouriteJoke !== 'undefined') {
-    var newJoke = normalizeString(e.payload.FavouriteJoke.trim());
+    var newJoke = sanitizeJokeForCustomList(e.payload.FavouriteJoke);
 
-    if (newJoke) {
-      newJoke = newJoke.replace(/\n/g, ' ').replace(/\|/g, '/').trim();
-      newJoke = truncateByBytes(newJoke, 480);
-
+    if (!newJoke) {
+      Pebble.sendAppMessage({ 'FavouriteResult': 0 });
+    } else {
+      var newJokeKey = newJoke.toLowerCase();
       var roster = getRosterStats();
-      var isDuplicate = false;
+      var matchIdx = -1;
 
       for (var i = 0; i < roster.customJokes.length; i++) {
-        if (roster.customJokes[i].toLowerCase() === newJoke.toLowerCase()) {
-          isDuplicate = true;
+        if (normalizeForFavKey(roster.customJokes[i]) === newJokeKey) {
+          matchIdx = i;
           break;
         }
       }
 
-      if (!isDuplicate) {
+      if (matchIdx === -1) {
         roster.customJokes.push(newJoke);
-        var updatedText = roster.customJokes.join('|');
-        localStorage.setItem('CustomJokesText', updatedText);
+        var addedText = roster.customJokes.join('|');
+        localStorage.setItem('CustomJokesText', addedText);
 
-        var claySettings = {};
-        try { claySettings = JSON.parse(localStorage.getItem('clay-settings') || "{}"); } catch(err) {}
-        claySettings.CustomJokesText = updatedText;
+        var claySettingsAdd = {};
+        try { claySettingsAdd = JSON.parse(localStorage.getItem('clay-settings') || "{}"); } catch(err) {}
+        claySettingsAdd.CustomJokesText = addedText;
 
         if (roster.mode === 0) {
           localStorage.setItem('CustomJokeMode', "1");
-          claySettings.CustomJokeMode = "1";
+          claySettingsAdd.CustomJokeMode = "1";
         }
 
-        localStorage.setItem('clay-settings', JSON.stringify(claySettings));
-        var freshRoster = getRosterStats();
+        localStorage.setItem('clay-settings', JSON.stringify(claySettingsAdd));
+        var addedRoster = getRosterStats();
 
         Pebble.sendAppMessage({
-          'CustomJokeMode': freshRoster.mode,
-          'TotalJokeCount': freshRoster.count
+          'FavouriteResult': 1,
+          'CustomJokeMode': addedRoster.mode,
+          'TotalJokeCount': addedRoster.count,
+          'FavouriteMask': buildFavouriteMask(addedRoster.customJokes)
+        });
+      } else if (isKnownBuiltInOrHolidayJoke(newJoke)) {
+        roster.customJokes.splice(matchIdx, 1);
+        var removedText = roster.customJokes.join('|');
+        localStorage.setItem('CustomJokesText', removedText);
+
+        var claySettingsRem = {};
+        try { claySettingsRem = JSON.parse(localStorage.getItem('clay-settings') || "{}"); } catch(err) {}
+        claySettingsRem.CustomJokesText = removedText;
+        localStorage.setItem('clay-settings', JSON.stringify(claySettingsRem));
+
+        var removedRoster = getRosterStats();
+
+        Pebble.sendAppMessage({
+          'FavouriteResult': 2,
+          'CustomJokeMode': removedRoster.mode,
+          'TotalJokeCount': removedRoster.count,
+          'FavouriteMask': buildFavouriteMask(removedRoster.customJokes)
+        });
+      } else {
+        // Truly custom user-entered joke: protect from accidental watch-side deletion
+        Pebble.sendAppMessage({
+          'FavouriteResult': 3
         });
       }
     }

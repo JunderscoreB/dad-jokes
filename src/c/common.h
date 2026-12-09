@@ -6,10 +6,19 @@
 #define PERSIST_KEY_INDEX          2
 #define PERSIST_KEY_CONFIG         3
 #define PERSIST_KEY_TUNE_HISTORY   4
-#define PERSIST_KEY_WAKEUP_ID      5
-#define WAKEUP_REASON              1337
+#define PERSIST_KEY_WAKEUP_ID        5
+#define PERSIST_KEY_HOLIDAY_STATE    6
+#define PERSIST_KEY_LAST_HOLIDAY_TUNE 7
+#define PERSIST_KEY_FAVOURITE_MASK   8
+#define PERSIST_KEY_HOLIDAY_BANK_BASE 100
+#define WAKEUP_REASON                1337
 #define SECONDS_IN_DAY             86400
 #define SCROLL_STEP_PX             40
+
+#define FAV_STATUS_ADDED           1
+#define FAV_STATUS_REMOVED         2
+#define FAV_STATUS_PROTECTED       3
+#define FAV_STATUS_FAILED          4
 
 typedef struct {
     int32_t mode;
@@ -29,6 +38,9 @@ typedef struct {
     int32_t flick_to_dismiss;
     int32_t enable_timeline;
     int32_t custom_joke_mode;
+    int32_t holiday_mode;
+    int32_t holiday_limit;
+    int32_t swipe_to_zoom;
 } AppConfig;
 
 // Global state shared across modules
@@ -46,11 +58,15 @@ static inline int32_t sanitize_timeout_sec(int32_t val) {
     if (val > 120) return 120;
     return val;
 }
+static inline int32_t sanitize_holiday_limit(int32_t val) {
+    return clamp_int32(val, -3, 3);
+}
 uint32_t runtime_rand(void);
 
 // UI & Logic hooks invoked from the Comm layer
 void set_display_text(const char *text, bool is_real_joke);
 void relayout_display_text(void);
+void ui_reset_active_font_size(void);
 void update_ui_colors(void);
 void reset_timeout_timer(void);
 void set_timeout_paused(bool paused);
@@ -59,4 +75,8 @@ void load_current_joke(void);
 void schedule_next_joke(void);
 void ensure_wakeup_scheduled(void);
 void ui_set_heart_status(uint8_t status);
+void ui_update_favourite_mask(const uint8_t *data, size_t len);
+bool ui_is_viewing_custom_joke(void);
+void ui_clear_history(void);
+void ui_prune_custom_history(void);
 void ui_set_joke_fetch_failed(bool failed);

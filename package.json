@@ -1,7 +1,7 @@
 {
   "name": "Dad Jokes",
   "author": "J_B",
-  "version": "1.6.3",
+  "version": "1.7.0",
   "keywords": [
     "pebble-app"
   ],
@@ -60,7 +60,12 @@
       "TotalJokeCount": 10017,
       "OverrideVolume": 10018,
       "FavouriteJoke": 10019,
-      "PauseTimeout": 10020
+      "PauseTimeout": 10020,
+      "HolidayMode": 10021,
+      "FavouriteResult": 10022,
+      "FavouriteMask": 10023,
+      "HolidayJokeLimit": 10024,
+      "SwipeToZoom": 10025
     },
     "resources": {
       "media": [
@@ -68,6 +73,56 @@
           "type": "raw",
           "name": "BUILT_IN_JOKES",
           "file": "jokes.txt"
+        },
+        {
+          "type": "raw",
+          "name": "HOLIDAY_JOKES_CHRISTMAS",
+          "file": "holidays/christmas.txt"
+        },
+        {
+          "type": "raw",
+          "name": "HOLIDAY_JOKES_THANKSGIVING",
+          "file": "holidays/thanksgiving.txt"
+        },
+        {
+          "type": "raw",
+          "name": "HOLIDAY_JOKES_HALLOWEEN",
+          "file": "holidays/halloween.txt"
+        },
+        {
+          "type": "raw",
+          "name": "HOLIDAY_JOKES_EASTER",
+          "file": "holidays/easter.txt"
+        },
+        {
+          "type": "raw",
+          "name": "HOLIDAY_JOKES_ST_PATRICKS",
+          "file": "holidays/st_patricks.txt"
+        },
+        {
+          "type": "raw",
+          "name": "HOLIDAY_JOKES_VALENTINES",
+          "file": "holidays/valentines.txt"
+        },
+        {
+          "type": "raw",
+          "name": "HOLIDAY_JOKES_NEW_YEARS",
+          "file": "holidays/new_years.txt"
+        },
+        {
+          "type": "raw",
+          "name": "HOLIDAY_JOKES_STAR_WARS_DAY",
+          "file": "holidays/star_wars_day.txt"
+        },
+        {
+          "type": "raw",
+          "name": "HOLIDAY_JOKES_PI_DAY",
+          "file": "holidays/pi_day.txt"
+        },
+        {
+          "type": "raw",
+          "name": "HOLIDAY_JOKES_FATHERS_DAY",
+          "file": "holidays/fathers_day.txt"
         },
         {
           "type": "png",

@@ -8,21 +8,30 @@
 #define NOISE_SHORT 3
 
 #define D3   147
+#define DS3  156
 #define F3   175
 #define G3   196
+#define A3   220
 #define AS3  233
+#define B3   247
+#define C4   262
+#define CS4  277
 #define D4   294
+#define DS4  311
 #define E4   330
 #define F4   349
 #define FS4  370
 #define G4   392
+#define GS4  415
 #define A4   440
+#define AS4  466
 #define B4   494
 #define C5   523
+#define CS5  554
 #define D5   587
 #define DS5  622
 #define E5   659
-#define F5   695
+#define F5   698
 #define FS5  740
 #define G5   784
 #define GS5  831
@@ -30,6 +39,7 @@
 #define AS5  932
 #define B5   988
 #define C6   1046
+#define D6   1175
 
 // --- Theme-Specific Durations (ms) ---
 #define MARIO_QUARTER    150
@@ -115,21 +125,255 @@ static const PolyNote s_zelda_theme[] = {
     {D5, G3, SNARE, ZELDA_HALF, true}
 };
 
+// --- Holiday Chiptune Themes ---
+
+// Christmas #1: Jingle Bells (Chorus, C major — crisp staccato)
+static const PolyNote s_jingle_bells_theme[] = {
+    {E5,   C4,   NOISE_SHORT, 115, true},
+    {REST, REST, REST,        105, false},
+    {E5,   C4,   REST,        115, true},
+    {REST, REST, REST,        105, false},
+    {E5,   G3,   NOISE_SHORT, 270, true},
+    {REST, REST, REST,        170, false},
+    {E5,   C4,   NOISE_SHORT, 115, true},
+    {REST, REST, REST,        105, false},
+    {E5,   C4,   REST,        115, true},
+    {REST, REST, REST,        105, false},
+    {E5,   G3,   NOISE_SHORT, 270, true},
+    {REST, REST, REST,        170, false},
+    {E5,   C4,   NOISE_SHORT, 130, true},
+    {REST, REST, REST,        90,  false},
+    {G5,   E4,   REST,        130, true},
+    {REST, REST, REST,        90,  false},
+    {C5,   C4,   NOISE_SHORT, 260, true},
+    {REST, REST, REST,        70,  false},
+    {D5,   G3,   REST,        90,  true},
+    {REST, REST, REST,        20,  false},
+    {E5,   C4,   NOISE_LONG,  520, true}
+};
+
+// Christmas #2: We Wish You a Merry Christmas (G major — "...and a Happy New Year!")
+static const PolyNote s_merry_christmas_theme[] = {
+    {D5,   REST, REST,        200, true},
+    {REST, REST, REST,        80,  false},
+    {G5,   G4,   NOISE_SHORT, 200, true},
+    {REST, REST, REST,        80,  false},
+    {G5,   REST, REST,        95,  true},
+    {REST, REST, REST,        45,  false},
+    {A5,   REST, REST,        95,  true},
+    {REST, REST, REST,        45,  false},
+    {G5,   REST, REST,        95,  true},
+    {REST, REST, REST,        45,  false},
+    {FS5,  REST, REST,        95,  true},
+    {REST, REST, REST,        45,  false},
+    {E5,   C4,   NOISE_SHORT, 200, true},
+    {REST, REST, REST,        80,  false},
+    {E5,   C4,   REST,        200, true},
+    {REST, REST, REST,        80,  false},
+    {D5,   REST, REST,        95,  true},
+    {REST, REST, REST,        45,  false},
+    {D5,   REST, REST,        95,  true},
+    {REST, REST, REST,        45,  false},
+    {E5,   C4,   NOISE_SHORT, 200, true},
+    {REST, REST, REST,        80,  false},
+    {A5,   C4,   REST,        200, true},
+    {REST, REST, REST,        80,  false},
+    {FS5,  D4,   NOISE_SHORT, 200, true},
+    {REST, REST, REST,        80,  false},
+    {G5,   G4,   NOISE_LONG,  560, true}
+};
+
+// Christmas #3: Deck the Halls (G major)
+static const PolyNote s_deck_the_halls_theme[] = {
+    {D5, G3, NOISE_SHORT, 210, true},
+    {C5, G3, REST,        70,  false},
+    {B4, G3, REST,        140, true},
+    {A4, D4, REST,        140, false},
+    {G4, G3, NOISE_SHORT, 140, true},
+    {A4, D4, REST,        140, false},
+    {B4, G3, REST,        140, true},
+    {G4, G3, REST,        140, false},
+    {A4, D4, NOISE_SHORT, 70,  false},
+    {B4, D4, REST,        70,  false},
+    {C5, C4, REST,        70,  false},
+    {A4, D4, REST,        70,  false},
+    {B4, G3, NOISE_SHORT, 210, true},
+    {A4, D4, REST,        70,  false},
+    {G4, G3, REST,        140, true},
+    {FS4, D4, REST,       140, false},
+    {G4, G3, NOISE_LONG,  300, true}
+};
+
+// Halloween #1: Bach's Toccata & Fugue in D minor (Opening)
+static const PolyNote s_toccata_theme[] = {
+    {A5, A4, REST,       85,  true},
+    {G5, G4, REST,       85,  false},
+    {A5, A4, NOISE_LONG, 380, true},
+    {REST, REST, REST,   80,  false},
+    {G5, G4, REST,       95,  false},
+    {F5, F4, REST,       95,  false},
+    {E5, E4, REST,       95,  false},
+    {D5, D4, REST,       95,  false},
+    {CS5, A3, REST,      240, true},
+    {D5, D3, NOISE_LONG, 520, true}
+};
+
+// Halloween #2: In the Hall of the Mountain King (A minor)
+static const PolyNote s_mountain_king_theme[] = {
+    {A4, A3, NOISE_SHORT, 130, true},
+    {B4, A3, REST,        130, false},
+    {C5, A3, NOISE_SHORT, 130, true},
+    {D5, A3, REST,        130, false},
+    {E5, A3, NOISE_SHORT, 130, true},
+    {C5, A3, REST,        130, false},
+    {E5, E4, NOISE_SHORT, 260, true},
+    {DS5, B3, REST,       130, false},
+    {B4, B3, REST,        130, false},
+    {DS5, B3, NOISE_SHORT, 260, true},
+    {D5, AS3, REST,       130, false},
+    {AS4, AS3, REST,      130, false},
+    {D5, AS3, NOISE_LONG, 300, true}
+};
+
+// Thanksgiving: Turkey in the Straw (G major)
+static const PolyNote s_turkey_straw_theme[] = {
+    {B4, G3, REST,  90,  false},
+    {A4, G3, REST,  90,  false},
+    {G4, G3, SNARE, 170, true},
+    {G4, D4, REST,  90,  false},
+    {A4, D4, REST,  90,  false},
+    {B4, G3, SNARE, 90,  true},
+    {G4, G3, REST,  90,  false},
+    {D4, D3, REST,  90,  false},
+    {E4, D3, REST,  90,  false},
+    {G4, G3, SNARE, 90,  true},
+    {A4, D4, REST,  90,  false},
+    {B4, G3, REST,  90,  false},
+    {A4, D4, REST,  90,  false},
+    {G4, G3, SNARE, 90,  true},
+    {E4, C4, REST,  90,  false},
+    {D4, D3, REST,  170, false},
+    {G4, G3, SNARE, 170, true},
+    {B4, G3, REST,  170, true},
+    {D5, D4, SNARE, 170, true},
+    {B4, G3, REST,  90,  false},
+    {A4, D4, REST,  90,  false},
+    {G4, G3, SNARE, 280, true}
+};
+
+// New Year's: Auld Lang Syne (G major opening)
+static const PolyNote s_auld_lang_syne_theme[] = {
+    {D4, G3, REST,        170, false},
+    {G4, G3, NOISE_SHORT, 260, true},
+    {FS4, G3, REST,       90,  false},
+    {G4, G3, REST,        170, true},
+    {B4, D4, REST,        170, true},
+    {A4, D4, NOISE_SHORT, 260, true},
+    {G4, D4, REST,        90,  false},
+    {A4, D4, REST,        170, false},
+    {B4, G3, REST,        170, true},
+    {G4, G3, NOISE_SHORT, 260, true},
+    {G4, G3, REST,        90,  false},
+    {B4, G3, REST,        170, true},
+    {D5, G3, REST,        170, true},
+    {E5, C4, NOISE_LONG,  460, true}
+};
+
+// Star Wars Day: The Imperial March (G minor)
+static const PolyNote s_imperial_march_theme[] = {
+    {G4, G3, SNARE, 310, true},
+    {REST, REST, REST, 40, false},
+    {G4, G3, SNARE, 310, true},
+    {REST, REST, REST, 40, false},
+    {G4, G3, SNARE, 310, true},
+    {REST, REST, REST, 40, false},
+    {DS4, DS3, SNARE, 230, true},
+    {AS4, AS3, REST, 100, false},
+    {G4, G3, SNARE, 320, true},
+    {DS4, DS3, SNARE, 230, true},
+    {AS4, AS3, REST, 100, false},
+    {G4, G3, SNARE, 500, true}
+};
+
 static const TuneDescriptor s_tunes[] = {
-    { NULL, 0 },
-    { NULL, 0 },
-    { NULL, 0 },
-    { s_fart_theme, ARRAY_LENGTH(s_fart_theme) },
-    { s_circus_theme, ARRAY_LENGTH(s_circus_theme) },
-    { s_mario_theme, ARRAY_LENGTH(s_mario_theme) },
-    { s_hat_dance_theme, ARRAY_LENGTH(s_hat_dance_theme) },
-    { s_zelda_theme, ARRAY_LENGTH(s_zelda_theme) }
+    { NULL, 0 },                                                    // 0: unused
+    { NULL, 0 },                                                    // 1: Classic Digital Beep
+    { NULL, 0 },                                                    // 2: Ba-Dum-Tss
+    { s_fart_theme, ARRAY_LENGTH(s_fart_theme) },                   // 3
+    { s_circus_theme, ARRAY_LENGTH(s_circus_theme) },               // 4
+    { s_mario_theme, ARRAY_LENGTH(s_mario_theme) },                 // 5
+    { s_hat_dance_theme, ARRAY_LENGTH(s_hat_dance_theme) },         // 6
+    { s_zelda_theme, ARRAY_LENGTH(s_zelda_theme) },                 // 7
+    { NULL, 0 },                                                    // 8: Random
+    { s_jingle_bells_theme, ARRAY_LENGTH(s_jingle_bells_theme) },   // 9: Christmas
+    { s_merry_christmas_theme, ARRAY_LENGTH(s_merry_christmas_theme) }, // 10: Christmas
+    { s_deck_the_halls_theme, ARRAY_LENGTH(s_deck_the_halls_theme) },   // 11: Christmas
+    { s_toccata_theme, ARRAY_LENGTH(s_toccata_theme) },             // 12: Halloween
+    { s_mountain_king_theme, ARRAY_LENGTH(s_mountain_king_theme) }, // 13: Halloween
+    { s_turkey_straw_theme, ARRAY_LENGTH(s_turkey_straw_theme) },   // 14: Thanksgiving
+    { s_auld_lang_syne_theme, ARRAY_LENGTH(s_auld_lang_syne_theme) }, // 15: New Year's
+    { s_imperial_march_theme, ARRAY_LENGTH(s_imperial_march_theme) }  // 16: Star Wars Day
 };
 
 static AppTimer *s_sound_timer = NULL;
 static bool s_audio_failed = false;
 static int32_t s_override_tune = 0;
+static HolidayId s_alert_joke_holiday = HOLIDAY_NONE;
+static HolidayId s_alert_active_holiday = HOLIDAY_NONE;
 static int16_t s_pcm_buffer[256];
+
+uint8_t audio_get_holiday_tunes(HolidayId holiday, int32_t *out_tunes, uint8_t max_tunes) {
+    int32_t list[3];
+    uint8_t count = 0;
+
+    switch (holiday) {
+        case HOLIDAY_CHRISTMAS:
+            list[0] = 9; list[1] = 10; list[2] = 11;
+            count = 3;
+            break;
+        case HOLIDAY_HALLOWEEN:
+            list[0] = 12; list[1] = 13;
+            count = 2;
+            break;
+        case HOLIDAY_THANKSGIVING:
+            list[0] = 14;
+            count = 1;
+            break;
+        case HOLIDAY_NEW_YEARS:
+            list[0] = 15;
+            count = 1;
+            break;
+        case HOLIDAY_STAR_WARS_DAY:
+            list[0] = 16;
+            count = 1;
+            break;
+        default:
+            return 0;
+    }
+
+    if (out_tunes) {
+        uint8_t to_copy = count < max_tunes ? count : max_tunes;
+        for (uint8_t i = 0; i < to_copy; i++) {
+            out_tunes[i] = list[i];
+        }
+        return to_copy;
+    }
+    return count;
+}
+
+bool audio_is_tune_valid_for_holiday(int32_t tune, HolidayId active_holiday) {
+    if (tune >= SOUND_TUNE_MIN && tune <= SOUND_TUNE_RANDOM) {
+        return true;
+    }
+    int32_t h_tunes[3];
+    uint8_t count = audio_get_holiday_tunes(active_holiday, h_tunes, ARRAY_LENGTH(h_tunes));
+    for (uint8_t i = 0; i < count; i++) {
+        if (h_tunes[i] == tune) {
+            return true;
+        }
+    }
+    return false;
+}
 
 bool watch_has_speaker(void) {
     #ifdef PBL_PLATFORM_EMERY
@@ -235,11 +479,10 @@ static bool write_polyphonic_chiptune_tone(uint16_t freq_melody, uint16_t freq_h
 
     uint32_t total_samples = (16000 * duration_ms) / 1000;
 
-    uint32_t period1 = (freq_melody > 0) ? (16000 / freq_melody) : 1;
-    uint32_t period2 = (freq_harmony > 0) ? (16000 / freq_harmony) : 1;
-
-    uint32_t duty_thresh1 = period1 / 4;
-    uint32_t duty_thresh2 = period2 / 2;
+    uint32_t phase_inc1 = (freq_melody > 0) ? (uint32_t)(((uint64_t)freq_melody << 32) / 16000) : 0;
+    uint32_t phase_inc2 = (freq_harmony > 0) ? (uint32_t)(((uint64_t)freq_harmony << 32) / 16000) : 0;
+    uint32_t phase1 = 0;
+    uint32_t phase2 = 0;
 
     uint32_t samples_written = 0;
 
@@ -258,14 +501,14 @@ static bool write_polyphonic_chiptune_tone(uint16_t freq_melody, uint16_t freq_h
 
             int16_t sample1 = 0;
             if (freq_melody > 0) {
-                uint32_t pos1 = current_sample % period1;
-                sample1 = (pos1 < duty_thresh1) ? current_amp : -current_amp;
+                sample1 = (phase1 < 0x40000000U) ? current_amp : -current_amp;
+                phase1 += phase_inc1;
             }
 
             int16_t sample2 = 0;
             if (freq_harmony > 0) {
-                uint32_t pos2 = current_sample % period2;
-                sample2 = (pos2 < duty_thresh2) ? current_amp : -current_amp;
+                sample2 = (phase2 < 0x80000000U) ? current_amp : -current_amp;
+                phase2 += phase_inc2;
             }
 
             int16_t sample3 = 0;
@@ -301,11 +544,77 @@ static bool write_polyphonic_chiptune_tone(uint16_t freq_melody, uint16_t freq_h
     return true;
 }
 
+static int32_t pick_random_standard_tune(void) {
+    time_t now = time(NULL);
+
+    time_t tune_history[9][2] = {{0}};
+    if (persist_exists(PERSIST_KEY_TUNE_HISTORY) &&
+        persist_get_size(PERSIST_KEY_TUNE_HISTORY) == (int)sizeof(tune_history)) {
+        persist_read_data(PERSIST_KEY_TUNE_HISTORY, tune_history, sizeof(tune_history));
+    }
+
+    int32_t next_tune = ((runtime_rand() >> 16) % 7) + 1;
+    int attempts = 0;
+
+    while (attempts < 7) {
+        time_t second_play = tune_history[next_tune][1];
+        if (second_play == 0 || now < second_play || (now - second_play) >= 3600) {
+            break;
+        }
+        next_tune = (next_tune % 7) + 1;
+        attempts++;
+    }
+
+    tune_history[next_tune][1] = tune_history[next_tune][0];
+    tune_history[next_tune][0] = now;
+    persist_write_data(PERSIST_KEY_TUNE_HISTORY, tune_history, sizeof(tune_history));
+
+    return next_tune;
+}
+
+static int32_t pick_random_holiday_tune(HolidayId holiday) {
+    int32_t h_tunes[3];
+    uint8_t count = audio_get_holiday_tunes(holiday, h_tunes, ARRAY_LENGTH(h_tunes));
+    if (count == 0) {
+        return pick_random_standard_tune();
+    }
+    if (count == 1) {
+        return h_tunes[0];
+    }
+
+    int32_t last_tune = persist_exists(PERSIST_KEY_LAST_HOLIDAY_TUNE)
+        ? persist_read_int(PERSIST_KEY_LAST_HOLIDAY_TUNE)
+        : 0;
+
+    uint8_t idx = (uint8_t)((runtime_rand() >> 16) % count);
+    if (h_tunes[idx] == last_tune) {
+        idx = (uint8_t)((idx + 1) % count);
+    }
+
+    persist_write_int(PERSIST_KEY_LAST_HOLIDAY_TUNE, h_tunes[idx]);
+    return h_tunes[idx];
+}
+
 static void play_sound_cb(void *data) {
     s_sound_timer = NULL;
     s_audio_failed = false;
 
-    int32_t active_tune = (s_override_tune >= 1 && s_override_tune <= 7) ? s_override_tune : s_config.sound_tune;
+    int32_t active_tune;
+    if ((s_override_tune >= SOUND_TUNE_MIN && s_override_tune < SOUND_TUNE_RANDOM) ||
+        (s_override_tune >= SOUND_TUNE_HOLIDAY_START && s_override_tune <= SOUND_TUNE_MAX)) {
+        active_tune = s_override_tune;
+    } else {
+        int32_t configured = s_config.sound_tune;
+        if (configured >= SOUND_TUNE_HOLIDAY_START && configured <= SOUND_TUNE_MAX) {
+            if (audio_is_tune_valid_for_holiday(configured, s_alert_active_holiday)) {
+                active_tune = configured;
+            } else {
+                active_tune = SOUND_TUNE_RANDOM;
+            }
+        } else {
+            active_tune = configured;
+        }
+    }
     s_override_tune = 0;
 
     uint8_t current_volume = s_config.override_volume ? s_config.alert_volume : 100;
@@ -315,35 +624,17 @@ static void play_sound_cb(void *data) {
         write_silence_to_speaker(250);
         if (s_audio_failed) goto audio_cleanup;
 
-        if (active_tune == 8) {
-            time_t now = time(NULL);
-
-            time_t tune_history[9][2] = {{0}};
-            if (persist_exists(PERSIST_KEY_TUNE_HISTORY) &&
-                persist_get_size(PERSIST_KEY_TUNE_HISTORY) == (int)sizeof(tune_history)) {
-                persist_read_data(PERSIST_KEY_TUNE_HISTORY, tune_history, sizeof(tune_history));
+        if (active_tune == SOUND_TUNE_RANDOM) {
+            if (s_alert_joke_holiday != HOLIDAY_NONE &&
+                audio_get_holiday_tunes(s_alert_joke_holiday, NULL, 0) > 0) {
+                active_tune = pick_random_holiday_tune(s_alert_joke_holiday);
+            } else {
+                active_tune = pick_random_standard_tune();
             }
-
-            int32_t next_tune = ((runtime_rand() >> 16) % 7) + 1;
-            int attempts = 0;
-
-            while (attempts < 7) {
-                time_t second_play = tune_history[next_tune][1];
-                if (second_play == 0 || now < second_play || (now - second_play) >= 3600) {
-                    break;
-                }
-                next_tune = (next_tune % 7) + 1;
-                attempts++;
-            }
-
-            tune_history[next_tune][1] = tune_history[next_tune][0];
-            tune_history[next_tune][0] = now;
-            persist_write_data(PERSIST_KEY_TUNE_HISTORY, tune_history, sizeof(tune_history));
-
-            active_tune = next_tune;
         }
 
-        if (active_tune >= 3 && active_tune <= 7) {
+        if ((active_tune >= 3 && active_tune <= 7) ||
+            (active_tune >= SOUND_TUNE_HOLIDAY_START && active_tune <= SOUND_TUNE_MAX)) {
             const TuneDescriptor *tune = &s_tunes[active_tune];
             for (uint32_t i = 0; i < tune->num_notes; i++) {
                 if (!write_polyphonic_chiptune_tone(tune->notes[i].freq_melody,
@@ -376,13 +667,15 @@ static void play_sound_cb(void *data) {
 
 void play_tune_preview(int32_t tune) {
     if (!watch_has_speaker() || quiet_time_is_active()) return;
+    if (tune == SOUND_TUNE_RANDOM) return;
+    if (tune < SOUND_TUNE_MIN || tune > SOUND_TUNE_MAX) return;
 
-    s_override_tune = clamp_int32(tune, 1, 7);
+    s_override_tune = tune;
     if (s_sound_timer) app_timer_cancel(s_sound_timer);
     s_sound_timer = app_timer_register(50, play_sound_cb, NULL);
 }
 
-void play_alert(void) {
+void play_alert(HolidayId joke_holiday, HolidayId active_holiday) {
     if (quiet_time_is_active()) return;
 
     bool do_vibe = (s_config.alert_style == 0 || s_config.alert_style == 2);
@@ -401,6 +694,8 @@ void play_alert(void) {
 
     if (do_sound) {
         s_override_tune = 0;
+        s_alert_joke_holiday = joke_holiday;
+        s_alert_active_holiday = active_holiday;
         if (s_sound_timer) app_timer_cancel(s_sound_timer);
         s_sound_timer = app_timer_register(150, play_sound_cb, NULL);
     }

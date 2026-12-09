@@ -100,6 +100,171 @@ def generate_jokes_assets():
     write_if_changed('src/pkjs/jokes.js', js_content)
 
 
+HOLIDAY_DEFS = [
+    ('christmas', 'CHRISTMAS'),
+    ('thanksgiving', 'THANKSGIVING'),
+    ('halloween', 'HALLOWEEN'),
+    ('easter', 'EASTER'),
+    ('st_patricks', 'ST_PATRICKS'),
+    ('valentines', 'VALENTINES'),
+    ('new_years', 'NEW_YEARS'),
+    ('star_wars_day', 'STAR_WARS_DAY'),
+    ('pi_day', 'PI_DAY'),
+    ('fathers_day', 'FATHERS_DAY'),
+]
+
+
+def generate_holiday_assets():
+    """
+    Inspects resources/holidays/<holiday>.txt read-only (preserving manual edits)
+    and auto-generates src/c/holiday_jokes.h and src/pkjs/holiday_jokes.js.
+    """
+    os.makedirs('src/c', exist_ok=True)
+    os.makedirs('src/pkjs', exist_ok=True)
+
+    holiday_data = {}
+    for slug, upper in HOLIDAY_DEFS:
+        path = os.path.join('resources', 'holidays', f'{slug}.txt')
+        if not os.path.exists(path):
+            print(f"Error: Could not find holiday resource '{path}'.")
+            sys.exit(1)
+
+        with open(path, 'rb') as f:
+            raw_lines = f.readlines()
+
+        offsets = []
+        jokes = []
+        byte_offset = 0
+
+        for line_num, raw_line in enumerate(raw_lines, 1):
+            stripped_bytes = raw_line.strip()
+            if stripped_bytes:
+                try:
+                    decoded = stripped_bytes.decode('utf-8')
+                except UnicodeDecodeError:
+                    print(f"Error: {path}:{line_num} contains invalid UTF-8.")
+                    sys.exit(1)
+
+                if not all(ord(c) < 128 for c in decoded):
+                    print(f"Error: {path}:{line_num} contains non-ASCII characters:\n'{decoded}'")
+                    sys.exit(1)
+
+                if len(stripped_bytes) > 500:
+                    print(f"Error: {path}:{line_num} exceeds safe buffer size ({len(stripped_bytes)} bytes).")
+                    sys.exit(1)
+
+                if byte_offset > 65535:
+                    print(f"Error: {path} exceeds 64KB offset limit at line {line_num}.")
+                    sys.exit(1)
+
+                offsets.append(byte_offset)
+                jokes.append(decoded)
+
+            byte_offset += len(raw_line)
+
+        holiday_data[slug] = {
+            'upper': upper,
+            'offsets': offsets,
+            'jokes': jokes,
+        }
+
+    # 1. Generate src/c/holiday_jokes.h
+    h_lines = [
+        "/* Auto-generated during pebble build - DO NOT EDIT */",
+        "#pragma once",
+        "#include <stdint.h>",
+        "#include <stddef.h>",
+        "",
+        "typedef enum {",
+        "    HOLIDAY_NONE = 0,",
+    ]
+    for slug, upper in HOLIDAY_DEFS:
+        h_lines.append(f"    HOLIDAY_{upper},")
+    h_lines.extend([
+        "    HOLIDAY_COUNT",
+        "} HolidayId;",
+        "",
+    ])
+
+    total_holiday_jokes = 0
+    holiday_bit_offsets = []
+    for slug, upper in HOLIDAY_DEFS:
+        count = len(holiday_data[slug]['jokes'])
+        h_lines.append(f"#define NUM_HOLIDAY_JOKES_{upper} {count}")
+        holiday_bit_offsets.append(total_holiday_jokes)
+        total_holiday_jokes += count
+
+    h_lines.append(f"#define TOTAL_HOLIDAY_JOKES {total_holiday_jokes}")
+    h_lines.extend([
+        "",
+        "#if defined(HOLIDAY_JOKES_IMPL)",
+        "static const uint16_t s_holiday_fav_bit_offsets[HOLIDAY_COUNT] = {",
+        "    0, " + ", ".join(map(str, holiday_bit_offsets)),
+        "};",
+        "static const uint16_t s_holiday_fav_counts[HOLIDAY_COUNT] = {",
+        "    0, " + ", ".join(str(len(holiday_data[slug]['jokes'])) for slug, _ in HOLIDAY_DEFS),
+        "};",
+        "#endif",
+    ])
+
+    h_lines.extend([
+        "",
+        "#if defined(HOLIDAY_JOKES_IMPL) && !defined(HOLIDAYS_HOST_TEST)",
+        "#include <pebble.h>",
+        "",
+        "typedef struct {",
+        "    uint32_t resource_id;",
+        "    uint16_t count;",
+        "    const uint16_t *offsets;",
+        "} HolidayJokeBank;",
+        "",
+    ])
+
+    for slug, upper in HOLIDAY_DEFS:
+        offsets = holiday_data[slug]['offsets']
+        if offsets:
+            h_lines.append(f"static const uint16_t s_holiday_offsets_{slug}[] = {{")
+            h_lines.append("    " + ", ".join(map(str, offsets)))
+            h_lines.append("};")
+
+    h_lines.extend([
+        "",
+        "static const HolidayJokeBank s_holiday_joke_banks[HOLIDAY_COUNT] = {",
+        "    [HOLIDAY_NONE] = { 0, 0, NULL },",
+    ])
+    for slug, upper in HOLIDAY_DEFS:
+        offsets = holiday_data[slug]['offsets']
+        ptr = f"s_holiday_offsets_{slug}" if offsets else "NULL"
+        h_lines.append(
+            f"    [HOLIDAY_{upper}] = {{ RESOURCE_ID_HOLIDAY_JOKES_{upper}, NUM_HOLIDAY_JOKES_{upper}, {ptr} }},"
+        )
+    h_lines.extend([
+        "};",
+        "#endif",
+        "",
+    ])
+
+    write_if_changed('src/c/holiday_jokes.h', "\n".join(h_lines))
+
+    # 2. Generate src/pkjs/holiday_jokes.js
+    js_lines = [
+        "/* Auto-generated during pebble build - DO NOT EDIT */",
+        "module.exports = {",
+    ]
+    for idx, (slug, _) in enumerate(HOLIDAY_DEFS):
+        jokes = holiday_data[slug]['jokes']
+        comma = "," if idx < len(HOLIDAY_DEFS) - 1 else ""
+        js_lines.append(f"    {json.dumps(slug)}: [")
+        for j_idx, j in enumerate(jokes):
+            j_comma = "," if j_idx < len(jokes) - 1 else ""
+            js_lines.append(f"        {json.dumps(j)}{j_comma}")
+        js_lines.append(f"    ]{comma}")
+    js_lines.append("};")
+    js_lines.append("")
+
+    write_if_changed('src/pkjs/holiday_jokes.js', "\n".join(js_lines))
+
+
 def options(ctx):
     ctx.load('pebble_sdk')
 
@@ -110,6 +275,7 @@ def configure(ctx):
 
 def build(ctx):
     generate_jokes_assets()
+    generate_holiday_assets()
 
     ctx.load('pebble_sdk')
 

@@ -10,6 +10,7 @@ typedef enum {
 static PendingReq s_pending_req = REQ_NONE;
 static AppTimer *s_fetch_timeout_timer = NULL;
 static AppTimer *s_deferred_joke_timer = NULL;
+static AppTimer *s_fav_timeout_timer = NULL;
 static uint8_t s_fetch_retries = 0;
 
 void comm_reset_fetch_retries(void) {
@@ -19,6 +20,7 @@ void comm_reset_fetch_retries(void) {
 void comm_cancel_timers(void) {
     if (s_deferred_joke_timer) { app_timer_cancel(s_deferred_joke_timer); s_deferred_joke_timer = NULL; }
     if (s_fetch_timeout_timer) { app_timer_cancel(s_fetch_timeout_timer); s_fetch_timeout_timer = NULL; }
+    if (s_fav_timeout_timer) { app_timer_cancel(s_fav_timeout_timer); s_fav_timeout_timer = NULL; }
 }
 
 void format_and_sanitize_text(char *buffer) {
@@ -45,6 +47,14 @@ static void fetch_timeout_cb(void *context) {
     s_pending_req = REQ_NONE;
     ui_set_joke_fetch_failed(true);
     set_display_text("Phone didn't respond.\n\nPress select to retry.", false);
+}
+
+static void fav_timeout_cb(void *context) {
+    s_fav_timeout_timer = NULL;
+    if (s_pending_req == REQ_FAVOURITE) {
+        s_pending_req = REQ_NONE;
+    }
+    ui_set_heart_status(FAV_STATUS_FAILED);
 }
 
 static void deferred_joke_request_cb(void *context) {
@@ -91,7 +101,11 @@ static void outbox_failed_handler(DictionaryIterator *iterator, AppMessageResult
             if (s_fetch_timeout_timer) { app_timer_cancel(s_fetch_timeout_timer); s_fetch_timeout_timer = NULL; }
         }
     } else if (s_pending_req == REQ_FAVOURITE) {
-        ui_set_heart_status(2);
+        if (s_fav_timeout_timer) {
+            app_timer_cancel(s_fav_timeout_timer);
+            s_fav_timeout_timer = NULL;
+        }
+        ui_set_heart_status(FAV_STATUS_FAILED);
         s_pending_req = REQ_NONE;
     }
 }
@@ -131,6 +145,25 @@ static void inbox_received_handler(DictionaryIterator *iter, void *context) {
     bool should_reload_joke = false;
     bool should_relayout = false;
     bool should_reset_timeout = false;
+    bool custom_roster_shrunk = false;
+
+    Tuple *mask_t = dict_find(iter, MESSAGE_KEY_FavouriteMask);
+    if (mask_t && mask_t->type == TUPLE_BYTE_ARRAY && mask_t->length > 0) {
+        ui_update_favourite_mask(mask_t->value->data, mask_t->length);
+    }
+
+    Tuple *fav_res_t = dict_find(iter, MESSAGE_KEY_FavouriteResult);
+    bool has_fav_result = (fav_res_t != NULL);
+    int32_t fav_result = has_fav_result ? get_int_from_tuple(fav_res_t) : 0;
+    if (has_fav_result) {
+        if (s_fav_timeout_timer) {
+            app_timer_cancel(s_fav_timeout_timer);
+            s_fav_timeout_timer = NULL;
+        }
+        if (s_pending_req == REQ_FAVOURITE) {
+            s_pending_req = REQ_NONE;
+        }
+    }
 
     Tuple *pause_t = dict_find(iter, MESSAGE_KEY_PauseTimeout);
     bool has_pause_update = (pause_t != NULL);
@@ -258,7 +291,7 @@ static void inbox_received_handler(DictionaryIterator *iter, void *context) {
     Tuple *sound_t = dict_find(iter, MESSAGE_KEY_SoundTune);
     if (sound_t) {
         has_config_key = true;
-        int32_t new_tune = clamp_int32(get_int_from_tuple(sound_t), 1, 8);
+        int32_t new_tune = clamp_int32(get_int_from_tuple(sound_t), 1, 16);
         if (s_config.sound_tune != new_tune) {
             s_config.sound_tune = new_tune;
             config_changed = true;
@@ -272,7 +305,22 @@ static void inbox_received_handler(DictionaryIterator *iter, void *context) {
         if (s_config.font_size != new_font) {
             s_config.font_size = new_font;
             config_changed = true;
+            ui_reset_active_font_size();
             should_relayout = true;
+        }
+    }
+
+    Tuple *swipe_zoom_t = dict_find(iter, MESSAGE_KEY_SwipeToZoom);
+    if (swipe_zoom_t) {
+        has_config_key = true;
+        int32_t new_sz = get_int_from_tuple(swipe_zoom_t) != 0 ? 1 : 0;
+        if (s_config.swipe_to_zoom != new_sz) {
+            s_config.swipe_to_zoom = new_sz;
+            config_changed = true;
+            if (!new_sz) {
+                ui_reset_active_font_size();
+                should_relayout = true;
+            }
         }
     }
 
@@ -307,12 +355,36 @@ static void inbox_received_handler(DictionaryIterator *iter, void *context) {
         }
     }
 
+    Tuple *holiday_t = dict_find(iter, MESSAGE_KEY_HolidayMode);
+    if (holiday_t) {
+        has_config_key = true;
+        int32_t new_hm = get_int_from_tuple(holiday_t) != 0 ? 1 : 0;
+        if (s_config.holiday_mode != new_hm) {
+            s_config.holiday_mode = new_hm;
+            config_changed = true;
+            should_reload_joke = true;
+        }
+    }
+
+    Tuple *holiday_limit_t = dict_find(iter, MESSAGE_KEY_HolidayJokeLimit);
+    if (holiday_limit_t) {
+        has_config_key = true;
+        int32_t new_hl = sanitize_holiday_limit(get_int_from_tuple(holiday_limit_t));
+        if (s_config.holiday_limit != new_hl) {
+            s_config.holiday_limit = new_hl;
+            config_changed = true;
+        }
+    }
+
     Tuple *count_t = dict_find(iter, MESSAGE_KEY_TotalJokeCount);
     if (count_t) {
         has_config_key = true;
         s_is_phone_ready = true;
         int32_t new_count = clamp_int32(get_int_from_tuple(count_t), 0, 4096);
         if (s_config.total_joke_count != new_count) {
+            if (new_count < s_config.total_joke_count) {
+                custom_roster_shrunk = true;
+            }
             s_config.total_joke_count = new_count;
             config_changed = true;
             should_reshuffle = true;
@@ -338,10 +410,29 @@ static void inbox_received_handler(DictionaryIterator *iter, void *context) {
         main_reshuffle_jokes();
     }
 
-    if (should_reload_joke) {
-        load_current_joke();
-    } else if (should_relayout) {
-        relayout_display_text();
+    if (has_fav_result) {
+        if (fav_result == FAV_STATUS_REMOVED) {
+            if (ui_is_viewing_custom_joke()) {
+                ui_clear_history();
+                load_current_joke();
+            } else if (custom_roster_shrunk) {
+                ui_prune_custom_history();
+            }
+        }
+        if (fav_result == FAV_STATUS_ADDED || fav_result == FAV_STATUS_REMOVED || fav_result == FAV_STATUS_PROTECTED) {
+            ui_set_heart_status((uint8_t)fav_result);
+        } else {
+            ui_set_heart_status(FAV_STATUS_FAILED);
+        }
+    } else {
+        if (should_reshuffle) {
+            ui_clear_history();
+        }
+        if (should_reload_joke) {
+            load_current_joke();
+        } else if (should_relayout) {
+            relayout_display_text();
+        }
     }
 
     if (should_reschedule) {
@@ -392,16 +483,23 @@ void comm_request_joke(uint16_t joke_id) {
 }
 
 void comm_send_favourite(const char *joke) {
+    if (s_fav_timeout_timer != NULL) return;
+
+    if (!connection_service_peek_pebble_app_connection()) {
+        ui_set_heart_status(FAV_STATUS_FAILED);
+        return;
+    }
+
     DictionaryIterator *iter;
     if (app_message_outbox_begin(&iter) == APP_MSG_OK) {
         dict_write_cstring(iter, MESSAGE_KEY_FavouriteJoke, joke);
         if (app_message_outbox_send() == APP_MSG_OK) {
             s_pending_req = REQ_FAVOURITE;
-            ui_set_heart_status(1);
+            s_fav_timeout_timer = app_timer_register(5000, fav_timeout_cb, NULL);
         } else {
-            ui_set_heart_status(2);
+            ui_set_heart_status(FAV_STATUS_FAILED);
         }
     } else {
-        ui_set_heart_status(2);
+        ui_set_heart_status(FAV_STATUS_FAILED);
     }
 }

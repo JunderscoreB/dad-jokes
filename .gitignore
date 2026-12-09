@@ -13,4 +13,6 @@ ignore/
 
 # Auto-generated resource files
 src/pkjs/jokes.js
+src/pkjs/holiday_jokes.js
 src/c/jokes.h
+src/c/holiday_jokes.h

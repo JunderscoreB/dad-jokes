@@ -41,7 +41,17 @@ typedef struct {
     int32_t holiday_mode;
     int32_t holiday_limit;
     int32_t swipe_to_zoom;
+    int32_t spec_hour_2;
+    int32_t spec_minute_2;
+    int32_t spec_hour_3;
+    int32_t spec_minute_3;
+    int32_t pause_enabled;
+    int32_t pause_start;
+    int32_t pause_end;
+    int32_t pause_days_mask;
 } AppConfig;
+
+_Static_assert(sizeof(AppConfig) <= PERSIST_DATA_MAX_LENGTH, "AppConfig exceeds persist limit");
 
 // Global state shared across modules
 extern AppConfig s_config;

@@ -209,33 +209,125 @@ function getRosterStats() {
   };
 }
 
-// Logic matches schedule_next_joke() in dad-jokes.c
+function packPauseDaysMask(val) {
+  if (Array.isArray(val)) {
+    var mask = 0;
+    for (var i = 0; i < 7 && i < val.length; i++) {
+      if (val[i]) mask |= (1 << i);
+    }
+    return mask;
+  }
+  if (val !== undefined && val !== null && val !== "") {
+    return getInt(val, 62) & 0x7F;
+  }
+  return 62; // Mon..Fri default
+}
+
+function subtractHourRange(ranges, subStart, subEnd) {
+  if (subEnd <= subStart) return ranges;
+  var out = [];
+  for (var i = 0; i < ranges.length; i++) {
+    var s = ranges[i][0];
+    var e = ranges[i][1];
+    if (subEnd <= s || subStart >= e) {
+      out.push([s, e]);
+    } else {
+      if (subStart > s) out.push([s, subStart]);
+      if (subEnd < e) out.push([subEnd, e]);
+    }
+  }
+  return out;
+}
+
+function getActiveRangesForDay(dayDate, dict) {
+  var ws = Math.max(0, Math.min(23, getInt(dict.WindowStartHour, 9)));
+  var we = Math.max(0, Math.min(23, getInt(dict.WindowEndHour, 17))) + 1;
+  var ranges = (ws < we) ? [[ws, we]] : [[0, we], [ws, 24]];
+
+  var pauseEnabledRaw = dict.PauseEnabled !== undefined ? dict.PauseEnabled : localStorage.getItem('PauseEnabled');
+  var pauseEnabled = parseBool(pauseEnabledRaw, false);
+  if (pauseEnabled) {
+    var mask = packPauseDaysMask(dict.PauseDays !== undefined ? dict.PauseDays : dict.PauseDaysMask);
+    var wday = dayDate.getDay(); // 0=Sun..6=Sat
+    if ((mask & (1 << wday)) !== 0) {
+      var ps = Math.max(0, Math.min(23, getInt(dict.PauseStartHour, 9)));
+      var pe = Math.max(0, Math.min(23, getInt(dict.PauseEndHour, 16)));
+      if (ps < pe) {
+        ranges = subtractHourRange(ranges, ps, pe);
+      } else if (ps > pe) {
+        if (pe > 0) ranges = subtractHourRange(ranges, 0, pe);
+        ranges = subtractHourRange(ranges, ps, 24);
+      }
+    }
+  }
+  return ranges;
+}
+
+// Logic matches schedule_compute_next_wakeup() in schedule.c
 function getNextOccurrence(schedMode, dict, fromDate) {
   var target = new Date(fromDate.getTime());
 
-  if (schedMode === 0) {
-    target.setHours(getInt(dict.SpecificHour, 12), getInt(dict.SpecificMinute, 0), 0, 0);
+  if (schedMode === 2) {
+    target.setHours(12, 0, 0, 0);
     if (target <= fromDate) target.setDate(target.getDate() + 1);
-  } else {
-    var winStart = getInt(dict.WindowStartHour, 9);
-    var winEnd = getInt(dict.WindowEndHour, 17) + 1; // End hour + 1 to include full :59 duration
-    if (winEnd <= winStart) winEnd += 24;
+    return target;
+  }
 
-    var startB = new Date(target.getTime());
-    startB.setHours(winStart, 0, 0, 0);
-    var endB = new Date(target.getTime());
-    endB.setHours(winEnd, 0, 0, 0);
+  if (schedMode === 0) {
+    var slots = [
+      { h: getInt(dict.SpecificHour, 12), m: getInt(dict.SpecificMinute, 0) },
+      { h: getInt(dict.SpecificHour2, -1), m: getInt(dict.SpecificMinute2, 0) },
+      { h: getInt(dict.SpecificHour3, -1), m: getInt(dict.SpecificMinute3, 0) }
+    ];
+    var best = null;
+    for (var i = 0; i < slots.length; i++) {
+      if (slots[i].h < 0 || slots[i].h > 23) continue;
+      var cand = new Date(fromDate.getTime());
+      cand.setHours(slots[i].h, Math.max(0, Math.min(59, slots[i].m)), 0, 0);
+      if (cand <= fromDate) {
+        cand.setDate(cand.getDate() + 1);
+        cand.setHours(slots[i].h, Math.max(0, Math.min(59, slots[i].m)), 0, 0);
+      }
+      if (!best || cand < best) best = cand;
+    }
+    return best || target;
+  }
 
-    if (fromDate >= endB) {
-      startB.setDate(startB.getDate() + 1);
-      endB.setDate(endB.getDate() + 1);
-    } else if (fromDate > startB) {
-      startB = new Date(fromDate.getTime());
+  // Random Window (mode === 1), respecting Pause During Work / School
+  for (var dayOffset = 0; dayOffset <= 7; dayOffset++) {
+    var dayDate = new Date(fromDate.getFullYear(), fromDate.getMonth(), fromDate.getDate() + dayOffset, 12, 0, 0, 0);
+    var ranges = getActiveRangesForDay(dayDate, dict);
+    var segs = [];
+    var totalMs = 0;
+
+    for (var r = 0; r < ranges.length; r++) {
+      var segStart = new Date(dayDate.getFullYear(), dayDate.getMonth(), dayDate.getDate(), ranges[r][0], 0, 0, 0);
+      var segEnd = (ranges[r][1] >= 24)
+        ? new Date(dayDate.getFullYear(), dayDate.getMonth(), dayDate.getDate() + 1, 0, 0, 0, 0)
+        : new Date(dayDate.getFullYear(), dayDate.getMonth(), dayDate.getDate(), ranges[r][1], 0, 0, 0);
+      if (segEnd <= fromDate) continue;
+      if (segStart < fromDate) segStart = new Date(fromDate.getTime());
+      var dur = segEnd.getTime() - segStart.getTime();
+      if (dur > 0) {
+        segs.push({ start: segStart.getTime(), dur: dur });
+        totalMs += dur;
+      }
     }
 
-    var offset = Math.floor(Math.random() * (endB.getTime() - startB.getTime()));
-    target = new Date(startB.getTime() + offset);
+    if (totalMs > 0) {
+      var pick = Math.floor(Math.random() * totalMs);
+      for (var s = 0; s < segs.length; s++) {
+        if (pick < segs[s].dur) {
+          return new Date(segs[s].start + pick);
+        }
+        pick -= segs[s].dur;
+      }
+    }
   }
+
+  // Fallback if all 7 days are fully paused
+  target.setHours(12, 0, 0, 0);
+  if (target <= fromDate) target.setDate(target.getDate() + 1);
   return target;
 }
 
@@ -414,16 +506,27 @@ function syncTimelinePins(dict, rosterStats) {
       state = JSON.parse(localStorage.getItem('timeline-state') || "{}");
     } catch(e) {}
 
+    var pauseEnabledFp = parseBool(dict.PauseEnabled !== undefined ? dict.PauseEnabled : localStorage.getItem('PauseEnabled'), false) ? 1 : 0;
+    var pauseDaysFp = packPauseDaysMask(dict.PauseDays !== undefined ? dict.PauseDays : dict.PauseDaysMask);
+
     var currentFp = [
       getInt(dict.ScheduleMode, 0),
                           getInt(dict.SpecificHour, 12),
                           getInt(dict.SpecificMinute, 0),
+                          getInt(dict.SpecificHour2, -1),
+                          getInt(dict.SpecificMinute2, 0),
+                          getInt(dict.SpecificHour3, -1),
+                          getInt(dict.SpecificMinute3, 0),
                           getInt(dict.WindowStartHour, 9),
                           getInt(dict.WindowEndHour, 17),
+                          pauseEnabledFp,
+                          getInt(dict.PauseStartHour, 9),
+                          getInt(dict.PauseEndHour, 16),
+                          pauseDaysFp,
                           rosterStats.mode,
                           rosterStats.count,
                           isHolidayMode ? 1 : 0,
-                          'v3'
+                          'v4'
     ].join('|');
 
     var now = new Date();
@@ -524,19 +627,54 @@ function loadSavedClaySettings() {
   }
 }
 
+var isConfigOpen = false;
+var pauseTimeoutRetryTimer = null;
+
+function sendPauseTimeoutWithRetry(retriesLeft) {
+  if (!isConfigOpen) return;
+  try {
+    Pebble.sendAppMessage({ 'PauseTimeout': 1 }, function() {
+      console.log(new Date().toISOString() + " - Timeout pause sent.");
+    }, function(err) {
+      console.log(new Date().toISOString() + " - Failed to send timeout pause: " + JSON.stringify(err));
+      if (isConfigOpen && retriesLeft > 0) {
+        pauseTimeoutRetryTimer = setTimeout(function() {
+          pauseTimeoutRetryTimer = null;
+          sendPauseTimeoutWithRetry(retriesLeft - 1);
+        }, 500);
+      }
+    });
+  } catch (err) {
+    console.log(new Date().toISOString() + " - Exception sending timeout pause message: " + err);
+  }
+}
+
 function buildSettingsPayload(dict, roster, includeDefaults) {
   var payload = {
     'CustomJokeMode': roster.mode,
     'TotalJokeCount': roster.count,
-    'PauseTimeout': 0
+    'PauseTimeout': isConfigOpen ? 1 : 0
   };
 
   if (includeDefaults || dict.ScheduleMode !== undefined) payload.ScheduleMode = getInt(dict.ScheduleMode, 0);
   if (includeDefaults || dict.SpecificHour !== undefined) payload.SpecificHour = getInt(dict.SpecificHour, 12);
   if (includeDefaults || dict.SpecificMinute !== undefined) payload.SpecificMinute = getInt(dict.SpecificMinute, 0);
+  if (includeDefaults || dict.SpecificHour2 !== undefined) payload.SpecificHour2 = getInt(dict.SpecificHour2, -1);
+  if (includeDefaults || dict.SpecificMinute2 !== undefined) payload.SpecificMinute2 = getInt(dict.SpecificMinute2, 0);
+  if (includeDefaults || dict.SpecificHour3 !== undefined) payload.SpecificHour3 = getInt(dict.SpecificHour3, -1);
+  if (includeDefaults || dict.SpecificMinute3 !== undefined) payload.SpecificMinute3 = getInt(dict.SpecificMinute3, 0);
   if (includeDefaults || dict.WindowStartHour !== undefined) payload.WindowStartHour = getInt(dict.WindowStartHour, 9);
   if (includeDefaults || dict.WindowEndHour !== undefined) payload.WindowEndHour = getInt(dict.WindowEndHour, 17);
   if (includeDefaults || dict.JokesPerHour !== undefined) payload.JokesPerHour = getInt(dict.JokesPerHour, 1);
+  if (includeDefaults || dict.PauseEnabled !== undefined || localStorage.getItem('PauseEnabled') !== null) {
+    var pauseEnabledRaw = dict.PauseEnabled !== undefined ? dict.PauseEnabled : localStorage.getItem('PauseEnabled');
+    payload.PauseEnabled = parseBool(pauseEnabledRaw, false) ? 1 : 0;
+  }
+  if (includeDefaults || dict.PauseStartHour !== undefined) payload.PauseStartHour = getInt(dict.PauseStartHour, 9);
+  if (includeDefaults || dict.PauseEndHour !== undefined) payload.PauseEndHour = getInt(dict.PauseEndHour, 16);
+  if (includeDefaults || dict.PauseDays !== undefined || dict.PauseDaysMask !== undefined) {
+    payload.PauseDaysMask = packPauseDaysMask(dict.PauseDays !== undefined ? dict.PauseDays : dict.PauseDaysMask);
+  }
   if (includeDefaults || dict.TimeoutSec !== undefined) payload.TimeoutSec = getInt(dict.TimeoutSec, 30);
   if (includeDefaults || dict.AlertStyle !== undefined) payload.AlertStyle = getInt(dict.AlertStyle, 0);
   if (includeDefaults || dict.SoundTune !== undefined) payload.SoundTune = getInt(dict.SoundTune, 1);
@@ -593,28 +731,32 @@ Pebble.addEventListener('showConfiguration', function(e) {
   var start = Date.now();
   var url;
 
+  isConfigOpen = true;
+  if (pauseTimeoutRetryTimer) {
+    clearTimeout(pauseTimeoutRetryTimer);
+    pauseTimeoutRetryTimer = null;
+  }
+
   try {
     url = clay.generateUrl();
   } catch(err) {
+    isConfigOpen = false;
     console.log(new Date().toISOString() + " - Exception generating URL: " + err);
     return;
   }
 
   var elapsed = Date.now() - start;
+  console.log(new Date().toISOString() + " - Opening settings. URL length: " + url.length + ". Built in " + elapsed + "ms.");
+  sendPauseTimeoutWithRetry(3);
   Pebble.openURL(url);
-
-  try {
-    Pebble.sendAppMessage({ 'PauseTimeout': 1 }, function() {
-      console.log(new Date().toISOString() + " - Timeout pause sent. URL length: " + url.length + ". Built in " + elapsed + "ms.");
-    }, function(err) {
-      console.log(new Date().toISOString() + " - Failed to send timeout pause. URL length: " + url.length + ". Error: " + JSON.stringify(err));
-    });
-  } catch(err) {
-    console.log(new Date().toISOString() + " - Exception sending timeout pause message: " + err);
-  }
 });
 
 Pebble.addEventListener('webviewclosed', function(e) {
+  isConfigOpen = false;
+  if (pauseTimeoutRetryTimer) {
+    clearTimeout(pauseTimeoutRetryTimer);
+    pauseTimeoutRetryTimer = null;
+  }
   if (e && !e.response) {
     Pebble.sendAppMessage({ 'PauseTimeout': 0 });
     return;
@@ -632,11 +774,13 @@ Pebble.addEventListener('webviewclosed', function(e) {
     var overrideVolumeRaw = dict.OverrideVolume !== undefined ? dict.OverrideVolume : (localStorage.getItem('OverrideVolume') || "0");
     var holidayModeRaw = dict.HolidayMode !== undefined ? dict.HolidayMode : (localStorage.getItem('HolidayMode') || "1");
     var swipeToZoomRaw = dict.SwipeToZoom !== undefined ? dict.SwipeToZoom : (localStorage.getItem('SwipeToZoom') || "0");
+    var pauseEnabledRaw = dict.PauseEnabled !== undefined ? dict.PauseEnabled : (localStorage.getItem('PauseEnabled') || "0");
 
     var isTimelineEnabled = parseBool(enableTimelineRaw, true);
     var isVolumeOverridden = parseBool(overrideVolumeRaw, false);
     var isHolidayModeEnabled = parseBool(holidayModeRaw, true);
     var isSwipeToZoomEnabled = parseBool(swipeToZoomRaw, false);
+    var isPauseEnabled = parseBool(pauseEnabledRaw, false);
 
     localStorage.setItem('CustomJokeMode', jokeMode.toString());
     localStorage.setItem('CustomJokesText', jokesText);
@@ -646,6 +790,7 @@ Pebble.addEventListener('webviewclosed', function(e) {
     localStorage.setItem('OverrideVolume', isVolumeOverridden ? "1" : "0");
     localStorage.setItem('HolidayMode', isHolidayModeEnabled ? "1" : "0");
     localStorage.setItem('SwipeToZoom', isSwipeToZoomEnabled ? "1" : "0");
+    localStorage.setItem('PauseEnabled', isPauseEnabled ? "1" : "0");
     localStorage.setItem('clay-settings', JSON.stringify(dict));
 
     var roster = getRosterStats();

@@ -1,7 +1,7 @@
 {
   "name": "Dad Jokes",
   "author": "J_B",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "keywords": [
     "pebble-app"
   ],
@@ -65,7 +65,15 @@
       "FavouriteResult": 10022,
       "FavouriteMask": 10023,
       "HolidayJokeLimit": 10024,
-      "SwipeToZoom": 10025
+      "SwipeToZoom": 10025,
+      "SpecificHour2": 10026,
+      "SpecificMinute2": 10027,
+      "SpecificHour3": 10028,
+      "SpecificMinute3": 10029,
+      "PauseEnabled": 10030,
+      "PauseStartHour": 10031,
+      "PauseEndHour": 10032,
+      "PauseDaysMask": 10033
     },
     "resources": {
       "media": [

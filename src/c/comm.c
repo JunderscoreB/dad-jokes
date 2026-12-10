@@ -110,6 +110,56 @@ static void outbox_failed_handler(DictionaryIterator *iterator, AppMessageResult
     }
 }
 
+#define CFG_ACT_RESCHEDULE    (1 << 0)
+#define CFG_ACT_RELOAD_JOKE   (1 << 1)
+#define CFG_ACT_RESET_TIMEOUT (1 << 2)
+#define CFG_ACT_COLORS        (1 << 3)
+#define CFG_ACT_RELAYOUT      (1 << 4)
+#define CFG_ACT_RESET_FONT    (1 << 5)
+
+enum {
+    CFG_NORM_CLAMP = 0,
+    CFG_NORM_BOOL,
+    CFG_NORM_NONZERO_JPH,
+    CFG_NORM_TIMEOUT,
+    CFG_NORM_MASK7
+};
+
+typedef struct {
+    uint16_t field_offset;
+    int16_t min_val;
+    int16_t max_val;
+    uint8_t norm;
+    uint8_t actions;
+} ConfigFieldRule;
+
+static void apply_config_field(DictionaryIterator *iter, uint32_t key, const ConfigFieldRule *r,
+                               bool *has_key, bool *changed, uint8_t *action_flags) {
+    Tuple *t = dict_find(iter, key);
+    if (!t) return;
+    *has_key = true;
+
+    int32_t val = get_int_from_tuple(t);
+    if (r->norm == CFG_NORM_BOOL) {
+        val = (val != 0) ? 1 : 0;
+    } else if (r->norm == CFG_NORM_NONZERO_JPH) {
+        if (val == 0) val = 1;
+    } else if (r->norm == CFG_NORM_TIMEOUT) {
+        val = sanitize_timeout_sec(val);
+    } else if (r->norm == CFG_NORM_MASK7) {
+        val &= 0x7F;
+    } else {
+        val = clamp_int32(val, r->min_val, r->max_val);
+    }
+
+    int32_t *field = (int32_t *)((uint8_t *)&s_config + r->field_offset);
+    if (*field != val) {
+        *field = val;
+        *changed = true;
+        *action_flags |= r->actions;
+    }
+}
+
 static void inbox_received_handler(DictionaryIterator *iter, void *context) {
     Tuple *deliver_t = dict_find(iter, MESSAGE_KEY_DeliverJokeText);
     if (deliver_t) {
@@ -119,19 +169,10 @@ static void inbox_received_handler(DictionaryIterator *iter, void *context) {
         }
         s_pending_req = REQ_NONE;
 
-        bool is_gabbro = PBL_PLATFORM_SWITCH(PBL_PLATFORM_TYPE_CURRENT, false, false, false, false, false, false, true);
-        uint8_t buffer_offset = is_gabbro ? 1 : 0;
+        strncpy(s_current_joke_buffer, deliver_t->value->cstring, sizeof(s_current_joke_buffer) - 1);
+        s_current_joke_buffer[sizeof(s_current_joke_buffer) - 1] = '\0';
 
-        size_t max_len = sizeof(s_current_joke_buffer) - 1 - buffer_offset;
-
-        strncpy(s_current_joke_buffer + buffer_offset, deliver_t->value->cstring, max_len);
-        s_current_joke_buffer[max_len + buffer_offset] = '\0';
-
-        format_and_sanitize_text(s_current_joke_buffer + buffer_offset);
-
-        if (is_gabbro) {
-            s_current_joke_buffer[0] = '\n';
-        }
+        format_and_sanitize_text(s_current_joke_buffer);
 
         set_display_text(s_current_joke_buffer, true);
         return;
@@ -140,12 +181,8 @@ static void inbox_received_handler(DictionaryIterator *iter, void *context) {
     bool config_changed = false;
     bool has_config_key = false;
     bool should_reshuffle = false;
-    bool should_update_colors = false;
-    bool should_reschedule = false;
-    bool should_reload_joke = false;
-    bool should_relayout = false;
-    bool should_reset_timeout = false;
     bool custom_roster_shrunk = false;
+    uint8_t action_flags = 0;
 
     Tuple *mask_t = dict_find(iter, MESSAGE_KEY_FavouriteMask);
     if (mask_t && mask_t->type == TUPLE_BYTE_ARRAY && mask_t->length > 0) {
@@ -169,145 +206,53 @@ static void inbox_received_handler(DictionaryIterator *iter, void *context) {
     bool has_pause_update = (pause_t != NULL);
     bool pause_state = has_pause_update ? (get_int_from_tuple(pause_t) != 0) : false;
 
-    Tuple *mode_t = dict_find(iter, MESSAGE_KEY_ScheduleMode);
-    if (mode_t) {
-        has_config_key = true;
-        int32_t new_mode = clamp_int32(get_int_from_tuple(mode_t), 0, 1);
-        if (s_config.mode != new_mode) {
-            s_config.mode = new_mode;
-            config_changed = true;
-            should_reschedule = true;
-        }
-    }
+    const uint32_t keys[] = {
+        MESSAGE_KEY_ScheduleMode,     MESSAGE_KEY_CustomJokeMode,
+        MESSAGE_KEY_SpecificHour,     MESSAGE_KEY_SpecificMinute,
+        MESSAGE_KEY_SpecificHour2,    MESSAGE_KEY_SpecificMinute2,
+        MESSAGE_KEY_SpecificHour3,    MESSAGE_KEY_SpecificMinute3,
+        MESSAGE_KEY_WindowStartHour,  MESSAGE_KEY_WindowEndHour,
+        MESSAGE_KEY_JokesPerHour,     MESSAGE_KEY_PauseEnabled,
+        MESSAGE_KEY_PauseStartHour,   MESSAGE_KEY_PauseEndHour,
+        MESSAGE_KEY_PauseDaysMask,    MESSAGE_KEY_TimeoutSec,
+        MESSAGE_KEY_AlertStyle,       MESSAGE_KEY_OverrideVolume,
+        MESSAGE_KEY_AlertVolume,      MESSAGE_KEY_SoundTune,
+        MESSAGE_KEY_FontSize,         MESSAGE_KEY_DarkMode,
+        MESSAGE_KEY_FlickToDismiss,   MESSAGE_KEY_EnableTimeline,
+        MESSAGE_KEY_HolidayMode,      MESSAGE_KEY_HolidayJokeLimit
+    };
 
-    Tuple *custom_mode_t = dict_find(iter, MESSAGE_KEY_CustomJokeMode);
-    if (custom_mode_t) {
-        has_config_key = true;
-        int32_t new_c_mode = clamp_int32(get_int_from_tuple(custom_mode_t), 0, 2);
-        if (s_config.custom_joke_mode != new_c_mode) {
-            s_config.custom_joke_mode = new_c_mode;
-            config_changed = true;
-            should_reload_joke = true;
-        }
-    }
+    static const ConfigFieldRule rules[] = {
+        { offsetof(AppConfig, mode),             0,   2, CFG_NORM_CLAMP,       CFG_ACT_RESCHEDULE },
+        { offsetof(AppConfig, custom_joke_mode), 0,   2, CFG_NORM_CLAMP,       CFG_ACT_RELOAD_JOKE },
+        { offsetof(AppConfig, spec_hour),        0,  23, CFG_NORM_CLAMP,       CFG_ACT_RESCHEDULE },
+        { offsetof(AppConfig, spec_minute),      0,  59, CFG_NORM_CLAMP,       CFG_ACT_RESCHEDULE },
+        { offsetof(AppConfig, spec_hour_2),     -1,  23, CFG_NORM_CLAMP,       CFG_ACT_RESCHEDULE },
+        { offsetof(AppConfig, spec_minute_2),    0,  59, CFG_NORM_CLAMP,       CFG_ACT_RESCHEDULE },
+        { offsetof(AppConfig, spec_hour_3),     -1,  23, CFG_NORM_CLAMP,       CFG_ACT_RESCHEDULE },
+        { offsetof(AppConfig, spec_minute_3),    0,  59, CFG_NORM_CLAMP,       CFG_ACT_RESCHEDULE },
+        { offsetof(AppConfig, win_start),        0,  23, CFG_NORM_CLAMP,       CFG_ACT_RESCHEDULE },
+        { offsetof(AppConfig, win_end),          0,  23, CFG_NORM_CLAMP,       CFG_ACT_RESCHEDULE },
+        { offsetof(AppConfig, jokes_per_hour),   0,   0, CFG_NORM_NONZERO_JPH, CFG_ACT_RESCHEDULE },
+        { offsetof(AppConfig, pause_enabled),    0,   1, CFG_NORM_BOOL,        CFG_ACT_RESCHEDULE },
+        { offsetof(AppConfig, pause_start),      0,  23, CFG_NORM_CLAMP,       CFG_ACT_RESCHEDULE },
+        { offsetof(AppConfig, pause_end),        0,  23, CFG_NORM_CLAMP,       CFG_ACT_RESCHEDULE },
+        { offsetof(AppConfig, pause_days_mask),  0, 127, CFG_NORM_MASK7,       CFG_ACT_RESCHEDULE },
+        { offsetof(AppConfig, timeout_sec),      0, 120, CFG_NORM_TIMEOUT,     CFG_ACT_RESET_TIMEOUT },
+        { offsetof(AppConfig, alert_style),      0,   3, CFG_NORM_CLAMP,       0 },
+        { offsetof(AppConfig, override_volume),  0,   1, CFG_NORM_BOOL,        0 },
+        { offsetof(AppConfig, alert_volume),     0, 100, CFG_NORM_CLAMP,       0 },
+        { offsetof(AppConfig, sound_tune),       1,  16, CFG_NORM_CLAMP,       0 },
+        { offsetof(AppConfig, font_size),        0,   3, CFG_NORM_CLAMP,       CFG_ACT_RESET_FONT | CFG_ACT_RELAYOUT },
+        { offsetof(AppConfig, dark_mode),        0,   1, CFG_NORM_BOOL,        CFG_ACT_COLORS },
+        { offsetof(AppConfig, flick_to_dismiss), 0,   1, CFG_NORM_BOOL,        0 },
+        { offsetof(AppConfig, enable_timeline),  0,   1, CFG_NORM_BOOL,        0 },
+        { offsetof(AppConfig, holiday_mode),     0,   1, CFG_NORM_BOOL,        CFG_ACT_RELOAD_JOKE },
+        { offsetof(AppConfig, holiday_limit),   -3,   3, CFG_NORM_CLAMP,       0 }
+    };
 
-    Tuple *spec_hr_t = dict_find(iter, MESSAGE_KEY_SpecificHour);
-    if (spec_hr_t) {
-        has_config_key = true;
-        int32_t new_hr = clamp_int32(get_int_from_tuple(spec_hr_t), 0, 23);
-        if (s_config.spec_hour != new_hr) {
-            s_config.spec_hour = new_hr;
-            config_changed = true;
-            should_reschedule = true;
-        }
-    }
-
-    Tuple *spec_min_t = dict_find(iter, MESSAGE_KEY_SpecificMinute);
-    if (spec_min_t) {
-        has_config_key = true;
-        int32_t new_min = clamp_int32(get_int_from_tuple(spec_min_t), 0, 59);
-        if (s_config.spec_minute != new_min) {
-            s_config.spec_minute = new_min;
-            config_changed = true;
-            should_reschedule = true;
-        }
-    }
-
-    Tuple *win_st_t = dict_find(iter, MESSAGE_KEY_WindowStartHour);
-    if (win_st_t) {
-        has_config_key = true;
-        int32_t new_wsh = clamp_int32(get_int_from_tuple(win_st_t), 0, 23);
-        if (s_config.win_start != new_wsh) {
-            s_config.win_start = new_wsh;
-            config_changed = true;
-            should_reschedule = true;
-        }
-    }
-
-    Tuple *win_end_t = dict_find(iter, MESSAGE_KEY_WindowEndHour);
-    if (win_end_t) {
-        has_config_key = true;
-        int32_t new_weh = clamp_int32(get_int_from_tuple(win_end_t), 0, 23);
-        if (s_config.win_end != new_weh) {
-            s_config.win_end = new_weh;
-            config_changed = true;
-            should_reschedule = true;
-        }
-    }
-
-    Tuple *jokes_t = dict_find(iter, MESSAGE_KEY_JokesPerHour);
-    if (jokes_t) {
-        has_config_key = true;
-        int32_t new_jph = get_int_from_tuple(jokes_t);
-        new_jph = new_jph == 0 ? 1 : new_jph;
-        if (s_config.jokes_per_hour != new_jph) {
-            s_config.jokes_per_hour = new_jph;
-            config_changed = true;
-            should_reschedule = true;
-        }
-    }
-
-    Tuple *timeout_t = dict_find(iter, MESSAGE_KEY_TimeoutSec);
-    if (timeout_t) {
-        has_config_key = true;
-        int32_t new_to = sanitize_timeout_sec(get_int_from_tuple(timeout_t));
-        if (s_config.timeout_sec != new_to) {
-            s_config.timeout_sec = new_to;
-            config_changed = true;
-            should_reset_timeout = true;
-        }
-    }
-
-    Tuple *alert_t = dict_find(iter, MESSAGE_KEY_AlertStyle);
-    if (alert_t) {
-        has_config_key = true;
-        int32_t new_alert = clamp_int32(get_int_from_tuple(alert_t), 0, 3);
-        if (s_config.alert_style != new_alert) {
-            s_config.alert_style = new_alert;
-            config_changed = true;
-        }
-    }
-
-    Tuple *override_vol_t = dict_find(iter, MESSAGE_KEY_OverrideVolume);
-    if (override_vol_t) {
-        has_config_key = true;
-        int32_t new_ov = get_int_from_tuple(override_vol_t) != 0 ? 1 : 0;
-        if (s_config.override_volume != new_ov) {
-            s_config.override_volume = new_ov;
-            config_changed = true;
-        }
-    }
-
-    Tuple *vol_t = dict_find(iter, MESSAGE_KEY_AlertVolume);
-    if (vol_t) {
-        has_config_key = true;
-        int32_t new_vol = clamp_int32(get_int_from_tuple(vol_t), 0, 100);
-        if (s_config.alert_volume != new_vol) {
-            s_config.alert_volume = new_vol;
-            config_changed = true;
-        }
-    }
-
-    Tuple *sound_t = dict_find(iter, MESSAGE_KEY_SoundTune);
-    if (sound_t) {
-        has_config_key = true;
-        int32_t new_tune = clamp_int32(get_int_from_tuple(sound_t), 1, 16);
-        if (s_config.sound_tune != new_tune) {
-            s_config.sound_tune = new_tune;
-            config_changed = true;
-        }
-    }
-
-    Tuple *font_size_t = dict_find(iter, MESSAGE_KEY_FontSize);
-    if (font_size_t) {
-        has_config_key = true;
-        int32_t new_font = clamp_int32(get_int_from_tuple(font_size_t), 0, 3);
-        if (s_config.font_size != new_font) {
-            s_config.font_size = new_font;
-            config_changed = true;
-            ui_reset_active_font_size();
-            should_relayout = true;
-        }
+    for (size_t i = 0; i < sizeof(rules) / sizeof(rules[0]); i++) {
+        apply_config_field(iter, keys[i], &rules[i], &has_config_key, &config_changed, &action_flags);
     }
 
     Tuple *swipe_zoom_t = dict_find(iter, MESSAGE_KEY_SwipeToZoom);
@@ -318,61 +263,8 @@ static void inbox_received_handler(DictionaryIterator *iter, void *context) {
             s_config.swipe_to_zoom = new_sz;
             config_changed = true;
             if (!new_sz) {
-                ui_reset_active_font_size();
-                should_relayout = true;
+                action_flags |= (CFG_ACT_RESET_FONT | CFG_ACT_RELAYOUT);
             }
-        }
-    }
-
-    Tuple *dark_mode_t = dict_find(iter, MESSAGE_KEY_DarkMode);
-    if (dark_mode_t) {
-        has_config_key = true;
-        int32_t new_dark_mode = get_int_from_tuple(dark_mode_t) != 0 ? 1 : 0;
-        if (s_config.dark_mode != new_dark_mode) {
-            s_config.dark_mode = new_dark_mode;
-            config_changed = true;
-            should_update_colors = true;
-        }
-    }
-
-    Tuple *flick_t = dict_find(iter, MESSAGE_KEY_FlickToDismiss);
-    if (flick_t) {
-        has_config_key = true;
-        int32_t new_flick = get_int_from_tuple(flick_t) != 0 ? 1 : 0;
-        if (s_config.flick_to_dismiss != new_flick) {
-            s_config.flick_to_dismiss = new_flick;
-            config_changed = true;
-        }
-    }
-
-    Tuple *timeline_t = dict_find(iter, MESSAGE_KEY_EnableTimeline);
-    if (timeline_t) {
-        has_config_key = true;
-        int32_t new_tl = get_int_from_tuple(timeline_t) != 0 ? 1 : 0;
-        if (s_config.enable_timeline != new_tl) {
-            s_config.enable_timeline = new_tl;
-            config_changed = true;
-        }
-    }
-
-    Tuple *holiday_t = dict_find(iter, MESSAGE_KEY_HolidayMode);
-    if (holiday_t) {
-        has_config_key = true;
-        int32_t new_hm = get_int_from_tuple(holiday_t) != 0 ? 1 : 0;
-        if (s_config.holiday_mode != new_hm) {
-            s_config.holiday_mode = new_hm;
-            config_changed = true;
-            should_reload_joke = true;
-        }
-    }
-
-    Tuple *holiday_limit_t = dict_find(iter, MESSAGE_KEY_HolidayJokeLimit);
-    if (holiday_limit_t) {
-        has_config_key = true;
-        int32_t new_hl = sanitize_holiday_limit(get_int_from_tuple(holiday_limit_t));
-        if (s_config.holiday_limit != new_hl) {
-            s_config.holiday_limit = new_hl;
-            config_changed = true;
         }
     }
 
@@ -388,7 +280,7 @@ static void inbox_received_handler(DictionaryIterator *iter, void *context) {
             s_config.total_joke_count = new_count;
             config_changed = true;
             should_reshuffle = true;
-            should_reload_joke = true;
+            action_flags |= CFG_ACT_RELOAD_JOKE;
         }
     }
 
@@ -396,13 +288,17 @@ static void inbox_received_handler(DictionaryIterator *iter, void *context) {
         persist_write_data(PERSIST_KEY_CONFIG, &s_config, sizeof(AppConfig));
     }
 
+    if (action_flags & CFG_ACT_RESET_FONT) {
+        ui_reset_active_font_size();
+    }
+
     if (has_pause_update) {
         set_timeout_paused(pause_state);
-    } else if (should_reset_timeout) {
+    } else if (action_flags & CFG_ACT_RESET_TIMEOUT) {
         reset_timeout_timer();
     }
 
-    if (should_update_colors) {
+    if (action_flags & CFG_ACT_COLORS) {
         update_ui_colors();
     }
 
@@ -428,14 +324,14 @@ static void inbox_received_handler(DictionaryIterator *iter, void *context) {
         if (should_reshuffle) {
             ui_clear_history();
         }
-        if (should_reload_joke) {
+        if (action_flags & CFG_ACT_RELOAD_JOKE) {
             load_current_joke();
-        } else if (should_relayout) {
+        } else if (action_flags & CFG_ACT_RELAYOUT) {
             relayout_display_text();
         }
     }
 
-    if (should_reschedule) {
+    if (action_flags & CFG_ACT_RESCHEDULE) {
         schedule_next_joke();
     } else if (has_config_key) {
         ensure_wakeup_scheduled();

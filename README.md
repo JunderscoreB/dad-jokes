@@ -1,6 +1,6 @@
 # Dad Jokes for PebbleOS
 
-A charming, highly configurable Pebble smartwatch app that delivers a healthy dose of groans right to your wrist. Version 1.7.0 introduces offline date-driven **Holiday Mode** (with 10 seasonal joke packs, a configurable holiday joke limit, and matching Timeline pins), an at-a-glance favorites indicator with favorite/unfavorite toggling and previous-joke history, preview-only tune cycling, improved settings reliability, modern PebbleOS manifest v2 permissions, and full offline built-in joke support across classic and modern Pebble hardware.
+A charming, highly configurable Pebble smartwatch app that delivers a healthy dose of groans right to your wrist. Version 1.8.0 upgrades delivery scheduling with up to 3 specific daily times, an optional **Pause During Work / School** midday break with per-day checkboxes for Random Window mode, and a **Manual Only (Off)** mode, alongside improved font-size spacing, offline date-driven **Holiday Mode**, an at-a-glance favorites indicator with previous-joke history, preview-only tune cycling, and full offline built-in joke support across classic and modern Pebble hardware.
 
 ## Features
 
@@ -10,8 +10,9 @@ A charming, highly configurable Pebble smartwatch app that delivers a healthy do
 * **Favorite & Custom Joke Rosters:** A bottom-center heart indicator on every watch shows whether the current joke is favorited (filled) or not (hollow). **Long-press Select** (or tap the heart on touch-enabled watches) to favorite/unfavorite built-in and holiday jokes—truly custom jokes added in Settings stay protected from accidental removal on the watch. Choose between Built-In Only, Mix Built-In & Custom, or Custom Only.
 * **PebbleOS Timeline Integration:** Opt-in to receive a daily "Joke of the Day" pushed directly to your Pebble Timeline for a quick laugh without opening the app.
 * **Flexible Delivery Schedules:**
-  * *Specific Time:* Set an exact time (e.g., 12:30 PM) to receive your daily joke.
-  * *Random Window:* Specify a block of time (e.g., 9:00 AM to 5:59 PM) and choose either hourly or per-day delivery frequency. The app schedules wakeups at randomized, staggered intervals.
+  * *Specific Time(s):* Set up to **3 exact daily times** (e.g., 7:30 AM before school and 6:00 PM at dinner) to receive your jokes.
+  * *Random Window + Work/School Pause:* Specify a block of time (e.g., 7:00 AM to 8:59 PM) and choose either hourly or per-day delivery frequency. Optionally toggle **Pause During Work / School** (e.g., pause 9:00 AM to 4:00 PM on selected days, defaulting to Mon–Fri) to automatically deliver jokes before and after work/school while running all day on days off—including non-standard work weeks.
+  * *Manual Only (Off):* Disable scheduled wakeups completely and read jokes on demand (or via Timeline pins only).
 * **Quiet Time Aware:** Automatically respects your Pebble's system-wide Quiet Time (Do Not Disturb). Scheduled wakeups during Quiet Time skip displaying and alerting and quietly reschedule the next joke.
 * **Flexible Input, History, Timeout & Flick-to-Dismiss:** Scroll long jokes with **Up/Down** (or drag on touch displays), press **Select** for the next joke, **long-press Up** to step back to previous jokes from the current session, and exit anytime with **Back**, a configurable auto-timeout, or **Wrist-Flick to Dismiss**.
 * **Light & Dark Mode + Font Sizing:** Choose between Light and Dark themes and four default font sizes (Small, Medium, Large, Extra Large), plus an optional **Dynamic Font Size (Swipe)** toggle on touchscreen watches to swipe right/left to zoom text larger or smaller on the fly.

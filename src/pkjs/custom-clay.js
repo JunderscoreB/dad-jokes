@@ -28,22 +28,85 @@ module.exports = function(minified) {
     var mode = modeItem ? modeItem.get() : "0";
     var specHour = clayConfig.getItemByMessageKey('SpecificHour');
     var specMinute = clayConfig.getItemByMessageKey('SpecificMinute');
+    var specHour2 = clayConfig.getItemByMessageKey('SpecificHour2');
+    var specMinute2 = clayConfig.getItemByMessageKey('SpecificMinute2');
+    var specHour3 = clayConfig.getItemByMessageKey('SpecificHour3');
+    var specMinute3 = clayConfig.getItemByMessageKey('SpecificMinute3');
     var winStart = clayConfig.getItemByMessageKey('WindowStartHour');
     var winEnd = clayConfig.getItemByMessageKey('WindowEndHour');
     var jokesPerHour = clayConfig.getItemByMessageKey('JokesPerHour');
+    var pauseEnabled = clayConfig.getItemByMessageKey('PauseEnabled');
+    var pauseStart = clayConfig.getItemByMessageKey('PauseStartHour');
+    var pauseEnd = clayConfig.getItemByMessageKey('PauseEndHour');
+    var pauseDays = clayConfig.getItemByMessageKey('PauseDays');
 
     if (mode === "0") {
+      var hasTime2 = specHour2 && String(specHour2.get()) !== "-1";
+      var hasTime3 = specHour3 && String(specHour3.get()) !== "-1";
+
       if (specHour) specHour.show();
       if (specMinute) specMinute.show();
+      if (specHour2) specHour2.show();
+      if (specMinute2) {
+        if (hasTime2) specMinute2.show();
+        else specMinute2.hide();
+      }
+      if (specHour3) {
+        if (hasTime2 || hasTime3) specHour3.show();
+        else specHour3.hide();
+      }
+      if (specMinute3) {
+        if (hasTime3) specMinute3.show();
+        else specMinute3.hide();
+      }
+
       if (winStart) winStart.hide();
       if (winEnd) winEnd.hide();
       if (jokesPerHour) jokesPerHour.hide();
-    } else {
+      if (pauseEnabled) pauseEnabled.hide();
+      if (pauseStart) pauseStart.hide();
+      if (pauseEnd) pauseEnd.hide();
+      if (pauseDays) pauseDays.hide();
+    } else if (mode === "1") {
+      var isPauseOn = pauseEnabled && (pauseEnabled.get() === true || pauseEnabled.get() === "1" || pauseEnabled.get() === 1);
+
       if (specHour) specHour.hide();
       if (specMinute) specMinute.hide();
+      if (specHour2) specHour2.hide();
+      if (specMinute2) specMinute2.hide();
+      if (specHour3) specHour3.hide();
+      if (specMinute3) specMinute3.hide();
+
       if (winStart) winStart.show();
       if (winEnd) winEnd.show();
       if (jokesPerHour) jokesPerHour.show();
+      if (pauseEnabled) pauseEnabled.show();
+      if (pauseStart) {
+        if (isPauseOn) pauseStart.show();
+        else pauseStart.hide();
+      }
+      if (pauseEnd) {
+        if (isPauseOn) pauseEnd.show();
+        else pauseEnd.hide();
+      }
+      if (pauseDays) {
+        if (isPauseOn) pauseDays.show();
+        else pauseDays.hide();
+      }
+    } else {
+      if (specHour) specHour.hide();
+      if (specMinute) specMinute.hide();
+      if (specHour2) specHour2.hide();
+      if (specMinute2) specMinute2.hide();
+      if (specHour3) specHour3.hide();
+      if (specMinute3) specMinute3.hide();
+      if (winStart) winStart.hide();
+      if (winEnd) winEnd.hide();
+      if (jokesPerHour) jokesPerHour.hide();
+      if (pauseEnabled) pauseEnabled.hide();
+      if (pauseStart) pauseStart.hide();
+      if (pauseEnd) pauseEnd.hide();
+      if (pauseDays) pauseDays.hide();
     }
   }
 
@@ -210,12 +273,19 @@ module.exports = function(minified) {
     var jphItem = clayConfig.getItemByMessageKey('JokesPerHour');
     var winStartItem = clayConfig.getItemByMessageKey('WindowStartHour');
     var winEndItem = clayConfig.getItemByMessageKey('WindowEndHour');
+    var specHour2Item = clayConfig.getItemByMessageKey('SpecificHour2');
+    var specHour3Item = clayConfig.getItemByMessageKey('SpecificHour3');
 
     var mode = modeItem ? modeItem.get() : "0";
     var maxPerDay = 1;
     var maxPerHour = 0;
 
-    if (mode === "1") {
+    if (mode === "0") {
+      maxPerDay = 1;
+      if (specHour2Item && String(specHour2Item.get()) !== "-1") maxPerDay++;
+      if (specHour3Item && String(specHour3Item.get()) !== "-1") maxPerDay++;
+      maxPerHour = 0;
+    } else if (mode === "1") {
       var jph = parseInt(jphItem ? jphItem.get() : "1", 10);
       if (isNaN(jph) || jph === 0) jph = 1;
 
@@ -232,6 +302,9 @@ module.exports = function(minified) {
         if (windowHours < 1) windowHours = 1;
         maxPerDay = jph * windowHours;
       }
+    } else {
+      maxPerDay = 3;
+      maxPerHour = 3;
     }
 
     var currentVal = String(limitItem.get());
@@ -342,11 +415,28 @@ module.exports = function(minified) {
   }
 
   clayConfig.on(clayConfig.EVENTS.AFTER_BUILD, function() {
-    var modeDropdown = clayConfig.getItemByMessageKey('ScheduleMode');
-    if (modeDropdown) {
-      modeDropdown.on('change', function() {
+    function deferredScheduleUpdate() {
+      setTimeout(function() {
         toggleScheduleSettings();
         updateHolidayLimitOptions();
+      }, 0);
+    }
+    var modeDropdown = clayConfig.getItemByMessageKey('ScheduleMode');
+    if (modeDropdown) {
+      modeDropdown.on('change', deferredScheduleUpdate);
+    }
+    var specHour2Dropdown = clayConfig.getItemByMessageKey('SpecificHour2');
+    if (specHour2Dropdown) {
+      specHour2Dropdown.on('change', deferredScheduleUpdate);
+    }
+    var specHour3Dropdown = clayConfig.getItemByMessageKey('SpecificHour3');
+    if (specHour3Dropdown) {
+      specHour3Dropdown.on('change', deferredScheduleUpdate);
+    }
+    var pauseEnabledToggle = clayConfig.getItemByMessageKey('PauseEnabled');
+    if (pauseEnabledToggle) {
+      pauseEnabledToggle.on('change', function() {
+        setTimeout(toggleScheduleSettings, 0);
       });
     }
     var jphDropdown = clayConfig.getItemByMessageKey('JokesPerHour');

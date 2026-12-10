@@ -2,6 +2,7 @@
 #include "audio.h"
 #include "comm.h"
 #include "holidays.h"
+#include "schedule.h"
 
 // --- Global State ---
 AppConfig s_config = {
@@ -24,7 +25,15 @@ AppConfig s_config = {
     .custom_joke_mode = 0,
     .holiday_mode = 1,
     .holiday_limit = 0,
-    .swipe_to_zoom = 0
+    .swipe_to_zoom = 0,
+    .spec_hour_2 = SCHEDULE_TIME_OFF,
+    .spec_minute_2 = 0,
+    .spec_hour_3 = SCHEDULE_TIME_OFF,
+    .spec_minute_3 = 0,
+    .pause_enabled = 0,
+    .pause_start = 9,
+    .pause_end = 16,
+    .pause_days_mask = SCHEDULE_DAYS_WEEKDAYS
 };
 
 char s_current_joke_buffer[512];
@@ -59,8 +68,8 @@ static uint8_t s_heart_status = 0;
 static int32_t s_preview_tune = 0;
 static int32_t s_active_font_size = -1;
 
-static uint16_t *s_joke_order = NULL;
 static uint16_t s_current_index = 0;
+static uint16_t s_shuffled_count = 0;
 static uint32_t s_shuffle_seed = 0;
 
 #define FAV_TOTAL_BITS (NUM_BUILT_IN_JOKES + TOTAL_HOLIDAY_JOKES)
@@ -147,11 +156,6 @@ static const GPathInfo s_small_tri_path_info = {
 uint32_t runtime_rand(void) {
     s_runtime_seed = s_runtime_seed * 1664525 + 1013904223;
     return s_runtime_seed;
-}
-
-static uint32_t shuffle_rand(uint32_t *state) {
-    *state = *state * 1664525 + 1013904223;
-    return *state;
 }
 
 // --- Theme Application ---
@@ -445,7 +449,7 @@ void ui_set_joke_fetch_failed(bool failed) {
 static GFont get_font_for_preference(int32_t font_pref) {
     switch (font_pref) {
         case 0: return fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD);
-        case 1: return fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD);
+        case 1: return fonts_get_system_font(FONT_KEY_GOTHIC_28_BOLD);
         case 2: return fonts_get_system_font(FONT_KEY_BITHAM_30_BLACK);
         case 3: default: return fonts_get_system_font(FONT_KEY_BITHAM_42_LIGHT);
     }
@@ -464,100 +468,42 @@ void ui_reset_active_font_size(void) {
 
 // --- Scheduling & Alert Logic ---
 
+static ScheduleParams build_schedule_params(void) {
+    ScheduleParams p = {
+        .mode = s_config.mode,
+        .spec_hour = s_config.spec_hour,
+        .spec_minute = s_config.spec_minute,
+        .spec_hour_2 = s_config.spec_hour_2,
+        .spec_minute_2 = s_config.spec_minute_2,
+        .spec_hour_3 = s_config.spec_hour_3,
+        .spec_minute_3 = s_config.spec_minute_3,
+        .win_start = s_config.win_start,
+        .win_end = s_config.win_end,
+        .jokes_per_hour = s_config.jokes_per_hour,
+        .pause_enabled = s_config.pause_enabled,
+        .pause_start = s_config.pause_start,
+        .pause_end = s_config.pause_end,
+        .pause_days_mask = s_config.pause_days_mask
+    };
+    return p;
+}
+
 void schedule_next_joke(void) {
     time_t now = time(NULL);
-    time_t target = 0;
+    ScheduleParams params = build_schedule_params();
 
-    if (s_config.mode == 0) {
-        struct tm t_spec = *localtime(&now);
-        t_spec.tm_sec = 0;
-        t_spec.tm_min = s_config.spec_minute;
-        t_spec.tm_hour = s_config.spec_hour;
-        t_spec.tm_isdst = -1;
-        target = mktime(&t_spec);
+    wakeup_cancel_all();
 
-        if (target <= now) {
-            t_spec.tm_mday += 1;
-            target = mktime(&t_spec);
-        }
-    } else {
-        int32_t win_start = s_config.win_start;
-        int32_t win_end = s_config.win_end + 1;
-
-        struct tm t_start = *localtime(&now);
-        t_start.tm_sec = 0;
-        t_start.tm_min = 0;
-        t_start.tm_hour = win_start;
-        t_start.tm_isdst = -1;
-
-        struct tm t_end = *localtime(&now);
-        t_end.tm_sec = 0;
-        t_end.tm_min = 0;
-        t_end.tm_hour = win_end;
-        t_end.tm_isdst = -1;
-
-        if (win_end <= win_start) {
-            struct tm t_now = *localtime(&now);
-            if (t_now.tm_hour < win_end) {
-                t_start.tm_mday -= 1;
-            } else {
-                t_end.tm_mday += 1;
-            }
-        }
-
-        time_t start_time = mktime(&t_start);
-        time_t end_time = mktime(&t_end);
-
-        if (now >= end_time) {
-            t_start.tm_mday += 1;
-            t_start.tm_isdst = -1;
-            start_time = mktime(&t_start);
-
-            t_end.tm_mday += 1;
-            t_end.tm_isdst = -1;
-            end_time = mktime(&t_end);
-        }
-
-        int32_t window_duration_sec = (int32_t)(end_time - start_time);
-        if (window_duration_sec < 65) window_duration_sec = 65;
-
-        if (now > start_time) {
-            start_time = now;
-        }
-
-        int32_t interval = 3600;
-
-        if (s_config.jokes_per_hour < 0) {
-            int32_t jokes_per_day = -s_config.jokes_per_hour;
-            interval = window_duration_sec / jokes_per_day;
-        } else {
-            int32_t jokes_per_hr = s_config.jokes_per_hour > 0 ? s_config.jokes_per_hour : 1;
-            interval = 3600 / jokes_per_hr;
-        }
-
-        if (interval < 65) interval = 65;
-
-        int32_t min_gap = interval / 2;
-        int32_t random_offset = (runtime_rand() >> 16) % interval;
-
-        if (now < start_time) {
-            target = start_time + random_offset;
-        } else {
-            target = now + min_gap + random_offset;
-            if (target > end_time) {
-                t_start.tm_mday += 1;
-                t_start.tm_isdst = -1;
-                time_t tmrw_start = mktime(&t_start);
-                target = tmrw_start + random_offset;
-            }
-        }
+    time_t target = schedule_compute_next_wakeup(now, &params, runtime_rand());
+    if (target == 0) {
+        s_current_wakeup_id = -1;
+        persist_write_int(PERSIST_KEY_WAKEUP_ID, -1);
+        return;
     }
 
     if (target <= now) {
         target = now + 65;
     }
-
-    wakeup_cancel_all();
 
     WakeupId id;
     int retries = 0;
@@ -579,6 +525,14 @@ void schedule_next_joke(void) {
 }
 
 void ensure_wakeup_scheduled(void) {
+    if (s_config.mode == SCHEDULE_MODE_MANUAL) {
+        if (s_current_wakeup_id >= 0) {
+            wakeup_cancel_all();
+            s_current_wakeup_id = -1;
+            persist_write_int(PERSIST_KEY_WAKEUP_ID, -1);
+        }
+        return;
+    }
     if (s_current_wakeup_id >= 0) {
         time_t timestamp;
         if (wakeup_query(s_current_wakeup_id, &timestamp)) {
@@ -588,39 +542,53 @@ void ensure_wakeup_scheduled(void) {
     schedule_next_joke();
 }
 
+// Zero-RAM bijective permutation of [0 .. count-1] using a 3-round cycle-walking Feistel network.
+static uint16_t permuted_joke_id(uint16_t pos, uint16_t count, uint32_t seed) {
+    if (count <= 1) return 0;
+    if (pos >= count) pos %= count;
+
+    uint8_t half_bits = 1;
+    while ((uint32_t)(1U << (half_bits * 2)) < (uint32_t)count) {
+        half_bits++;
+    }
+    uint32_t half_mask = (1U << half_bits) - 1U;
+    uint32_t val = pos;
+
+    do {
+        uint32_t l = (val >> half_bits) & half_mask;
+        uint32_t r = val & half_mask;
+        for (uint8_t round = 0; round < 3; round++) {
+            uint32_t h = (r * 0x9E3779B1U) ^ (seed + (uint32_t)round * 0x85EBCA6BU);
+            h ^= h >> 13;
+            h *= 0xC2B2AE35U;
+            h ^= h >> 16;
+            uint32_t next_r = l ^ (h & half_mask);
+            l = r;
+            r = next_r;
+        }
+        val = (l << half_bits) | r;
+    } while (val >= count);
+
+    return (uint16_t)val;
+}
+
 static void shuffle_jokes(void) {
-    if (s_config.total_joke_count == 0) return;
-
-    if (s_joke_order) free(s_joke_order);
-    s_joke_order = malloc(s_config.total_joke_count * sizeof(uint16_t));
-    if (!s_joke_order) return;
-
-    uint32_t current_shuffle_state = s_shuffle_seed;
-    for (uint16_t i = 0; i < s_config.total_joke_count; i++) {
-        s_joke_order[i] = i;
-    }
-
-    for (uint16_t i = s_config.total_joke_count - 1; i > 0; i--) {
-        uint16_t j = (shuffle_rand(&current_shuffle_state) >> 16) % (i + 1);
-        uint16_t temp = s_joke_order[i];
-        s_joke_order[i] = s_joke_order[j];
-        s_joke_order[j] = temp;
-    }
+    s_shuffled_count = (uint16_t)s_config.total_joke_count;
 }
 
 void main_reshuffle_jokes(void) {
     uint16_t old_joke_id = 0;
-    if (s_joke_order != NULL && s_config.total_joke_count > 0) {
-        old_joke_id = s_joke_order[s_current_index];
+    bool had_old = (s_shuffled_count > 0 && s_current_index < s_shuffled_count);
+    if (had_old) {
+        old_joke_id = permuted_joke_id(s_current_index, s_shuffled_count, s_shuffle_seed);
     }
 
     s_current_index = 0;
-    persist_write_int(PERSIST_KEY_INDEX, s_current_index);
     shuffle_jokes();
 
-    if (s_joke_order != NULL) {
-        for (uint16_t i = 0; i < s_config.total_joke_count; i++) {
-            if (s_joke_order[i] == old_joke_id) {
+    if (had_old && s_shuffled_count > 0 && old_joke_id < s_shuffled_count) {
+        for (uint16_t i = 0; i < s_shuffled_count; i++) {
+            if (permuted_joke_id(i, s_shuffled_count, s_shuffle_seed) == old_joke_id) {
                 s_current_index = i;
                 break;
             }
@@ -636,34 +604,47 @@ void set_display_text(const char *text, bool is_real_joke) {
         s_joke_fetch_failed = false;
     }
 
-    bool is_gabbro = PBL_PLATFORM_SWITCH(PBL_PLATFORM_TYPE_CURRENT, false, false, false, false, false, false, true);
-    uint8_t buffer_offset = is_gabbro ? 1 : 0;
-
     if (text != s_current_joke_buffer) {
-        strncpy(s_current_joke_buffer + buffer_offset, text, sizeof(s_current_joke_buffer) - 1 - buffer_offset);
+        strncpy(s_current_joke_buffer, text, sizeof(s_current_joke_buffer) - 1);
         s_current_joke_buffer[sizeof(s_current_joke_buffer) - 1] = '\0';
-        format_and_sanitize_text(s_current_joke_buffer + buffer_offset);
-        if (is_gabbro) s_current_joke_buffer[0] = '\n';
+        format_and_sanitize_text(s_current_joke_buffer);
     }
 
     GFont font = get_font_for_preference(get_effective_font_size());
     GRect full_bounds = layer_get_bounds(window_get_root_layer(s_main_window));
 
-    int16_t horizontal_margin = PBL_IF_ROUND_ELSE(16, 10);
-    int16_t right_margin = horizontal_margin + PBL_IF_ROUND_ELSE(35, 30);
+#if defined(PBL_ROUND)
+    bool is_gabbro = PBL_PLATFORM_SWITCH(PBL_PLATFORM_TYPE_CURRENT, false, false, false, false, false, false, true);
+    int16_t horizontal_margin = is_gabbro ? 38 : 32;
+    int16_t text_width = full_bounds.size.w - (horizontal_margin * 2);
+    int16_t top_margin = is_gabbro ? 40 : 24;
+    int16_t bottom_margin = is_gabbro ? 58 : 54;
+#else
+    int16_t horizontal_margin = 10;
+    int16_t right_margin = horizontal_margin + 30;
     int16_t text_width = full_bounds.size.w - horizontal_margin - right_margin;
+    int16_t top_margin = 5;
+    int16_t bottom_margin = 44;
+#endif
 
     GSize content_size = graphics_text_layout_get_content_size(
         s_current_joke_buffer, font, GRect(0, 0, text_width, 10000),
-                                                               GTextOverflowModeWordWrap, PBL_IF_ROUND_ELSE(GTextAlignmentCenter, GTextAlignmentLeft));
+        GTextOverflowModeWordWrap, PBL_IF_ROUND_ELSE(GTextAlignmentCenter, GTextAlignmentLeft));
 
-    int16_t top_margin = PBL_IF_ROUND_ELSE(20, 5);
-    int16_t bottom_margin = PBL_IF_ROUND_ELSE(56, 44);
     int16_t text_layer_height = content_size.h + 10;
-
-    layer_set_frame(s_joke_layer, GRect(horizontal_margin, top_margin, text_width, text_layer_height));
-
+    int16_t frame_y = top_margin;
     int16_t total_scroll_height = top_margin + text_layer_height + bottom_margin;
+
+#if defined(PBL_ROUND)
+    int16_t usable_height = full_bounds.size.h - top_margin - bottom_margin;
+    if (content_size.h <= usable_height) {
+        frame_y = top_margin + (usable_height - content_size.h) / 2;
+        total_scroll_height = full_bounds.size.h;
+    }
+#endif
+
+    layer_set_frame(s_joke_layer, GRect(horizontal_margin, frame_y, text_width, text_layer_height));
+
     if (total_scroll_height < full_bounds.size.h) {
         total_scroll_height = full_bounds.size.h;
     }
@@ -785,7 +766,13 @@ static void record_holiday_joke_served(void) {
 }
 
 static bool is_single_joke_schedule(void) {
-    if (s_config.mode == 0) return true;
+    if (s_config.mode == SCHEDULE_MODE_SPECIFIC) {
+        ScheduleParams params = build_schedule_params();
+        return schedule_count_specific_times(&params) <= 1;
+    }
+    if (s_config.mode == SCHEDULE_MODE_MANUAL) {
+        return false;
+    }
     return (s_config.jokes_per_hour == -1);
 }
 
@@ -897,12 +884,7 @@ static void load_regular_current_joke(void) {
         s_current_index = 0;
     }
 
-    if (!s_joke_order) {
-        set_display_text("Initialization error:\nJoke order is missing.", false);
-        return;
-    }
-
-    uint16_t joke_id = s_joke_order[s_current_index];
+    uint16_t joke_id = permuted_joke_id(s_current_index, (uint16_t)s_config.total_joke_count, s_shuffle_seed);
 
     bool is_built_in = false;
     if (s_config.custom_joke_mode == 0) {
@@ -1147,7 +1129,7 @@ static void click_config_provider(void *context) {
 }
 
 static void tap_handler(AccelAxisType axis, int32_t direction) {
-    if (s_config.flick_to_dismiss && s_flick_ready) {
+    if (s_config.flick_to_dismiss && s_flick_ready && !s_timeout_paused) {
         dismiss_app(false);
     }
 }
@@ -1266,7 +1248,7 @@ static void main_window_load(Window *window) {
     scroll_layer_add_child(s_scroll_layer, s_joke_layer);
     layer_add_child(window_get_root_layer(window), scroll_layer_get_layer(s_scroll_layer));
 
-    s_prompt_text_layer = text_layer_create(GRect(full_bounds.size.w - PBL_IF_ROUND_ELSE(35, 30), (full_bounds.size.h / 2) - 10, PBL_IF_ROUND_ELSE(30, 28), 20));
+    s_prompt_text_layer = text_layer_create(GRect(full_bounds.size.w - PBL_IF_ROUND_ELSE(30, 30), (full_bounds.size.h / 2) - 10, PBL_IF_ROUND_ELSE(26, 28), 20));
     text_layer_set_text(s_prompt_text_layer, "next");
     text_layer_set_text_alignment(s_prompt_text_layer, GTextAlignmentRight);
     text_layer_set_font(s_prompt_text_layer, fonts_get_system_font(FONT_KEY_GOTHIC_14));
@@ -1384,7 +1366,7 @@ static bool init(void) {
             persist_read_data(PERSIST_KEY_CONFIG, &s_config, (size_t)read_size);
 
             s_config.jokes_per_hour = s_config.jokes_per_hour == 0 ? 1 : s_config.jokes_per_hour;
-            s_config.mode = clamp_int32(s_config.mode, 0, 1);
+            s_config.mode = clamp_int32(s_config.mode, 0, 2);
             s_config.spec_hour = clamp_int32(s_config.spec_hour, 0, 23);
             s_config.spec_minute = clamp_int32(s_config.spec_minute, 0, 59);
             s_config.win_start = clamp_int32(s_config.win_start, 0, 23);
@@ -1403,6 +1385,14 @@ static bool init(void) {
             s_config.holiday_mode = s_config.holiday_mode != 0 ? 1 : 0;
             s_config.holiday_limit = sanitize_holiday_limit(s_config.holiday_limit);
             s_config.swipe_to_zoom = s_config.swipe_to_zoom != 0 ? 1 : 0;
+            s_config.spec_hour_2 = clamp_int32(s_config.spec_hour_2, SCHEDULE_TIME_OFF, 23);
+            s_config.spec_minute_2 = clamp_int32(s_config.spec_minute_2, 0, 59);
+            s_config.spec_hour_3 = clamp_int32(s_config.spec_hour_3, SCHEDULE_TIME_OFF, 23);
+            s_config.spec_minute_3 = clamp_int32(s_config.spec_minute_3, 0, 59);
+            s_config.pause_enabled = s_config.pause_enabled != 0 ? 1 : 0;
+            s_config.pause_start = clamp_int32(s_config.pause_start, 0, 23);
+            s_config.pause_end = clamp_int32(s_config.pause_end, 0, 23);
+            s_config.pause_days_mask = s_config.pause_days_mask & SCHEDULE_DAYS_ALL;
         }
     }
     s_active_font_size = s_config.font_size;
@@ -1427,7 +1417,7 @@ static bool init(void) {
         s_current_wakeup_id = persist_read_int(PERSIST_KEY_WAKEUP_ID);
     }
 
-    if (launch_reason() == APP_LAUNCH_WAKEUP && quiet_time_is_active()) {
+    if (launch_reason() == APP_LAUNCH_WAKEUP && (quiet_time_is_active() || s_config.mode == SCHEDULE_MODE_MANUAL)) {
         WakeupId id = 0;
         int32_t reason = 0;
         wakeup_get_launch_event(&id, &reason);
@@ -1474,8 +1464,6 @@ static void deinit(void) {
     if (s_main_window) {
         window_destroy(s_main_window);
     }
-
-    if (s_joke_order) free(s_joke_order);
 }
 
 int main(void) {
